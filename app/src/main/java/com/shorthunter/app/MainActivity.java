@@ -45,6 +45,15 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> webView.evaluateJavascript(js, null));
             });
         }
+
+        @JavascriptInterface public void post(final String requestId, final String target, final String headersJson, final String body) {
+            executor.execute(() -> {
+                String result;
+                try { result = httpPost(target, headersJson, body); }
+                catch (Exception e) { result = "__ERROR__" + e.getClass().getSimpleName() + ": " + e.getMessage(); }
+                final String js = "window.__nativeResult(" + JSONObject.quote(requestId) + "," + JSONObject.quote(result) + ");";
+                runOnUiThread(() -> webView.evaluateJavascript(js, null));
+            });
     }
 
     private String httpGetWithRetry(String target, int attempts) throws Exception {
@@ -80,6 +89,40 @@ public class MainActivity extends Activity {
         reader.close(); conn.disconnect();
         if (code < 200 || code >= 400) throw new RuntimeException("HTTP " + code);
         if (sb.length() == 0) throw new RuntimeException("服务器返回空数据");
+        return sb.toString();
+    }
+
+
+    private String httpPost(String target, String headersJson, String body) throws Exception {
+        URL url = new URL(target);
+        if (!"https".equalsIgnoreCase(url.getProtocol())) throw new SecurityException("仅允许HTTPS接口");
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(65000);
+        conn.setDoOutput(true);
+        conn.setUseCaches(false);
+        conn.setRequestProperty("User-Agent", "ShortHunter/5.0 Android");
+        JSONObject headers = new JSONObject(headersJson);
+        java.util.Iterator<String> keys = headers.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            String value = headers.optString(key, "");
+            if (!"host".equalsIgnoreCase(key) && !"content-length".equalsIgnoreCase(key)) conn.setRequestProperty(key, value);
+        }
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        conn.setFixedLengthStreamingMode(bytes.length);
+        conn.getOutputStream().write(bytes);
+        int code = conn.getResponseCode();
+        InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
+        if (in == null) { conn.disconnect(); throw new RuntimeException("HTTP " + code); }
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) sb.append(line).append('\n');
+        reader.close(); conn.disconnect();
+        if (sb.length() == 0) throw new RuntimeException("AI服务返回空数据，HTTP " + code);
+        if (code < 200 || code >= 400) throw new RuntimeException("AI服务HTTP " + code + ": " + sb.substring(0, Math.min(500, sb.length())));
         return sb.toString();
     }
 
