@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
                 final String js = "window.__nativeResult(" + JSONObject.quote(requestId) + "," + JSONObject.quote(result) + ");";
                 runOnUiThread(() -> webView.evaluateJavascript(js, null));
             });
+        }
     }
 
     private String httpGetWithRetry(String target, int attempts) throws Exception {
