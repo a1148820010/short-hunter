@@ -95,8 +95,8 @@ function nativePost(url,headers,body){
  return new Promise((resolve,reject)=>{
   if(!window.NativeMarket||!NativeMarket.post)return reject(new Error("当前安装包尚不支持API请求，请安装新版APK。"));
   const id="ai"+Date.now()+Math.random().toString(36).slice(2);
-  window.pending[id]={resolve:resolve,reject:reject};NativeMarket.post(id,url,JSON.stringify(headers),body);
-  setTimeout(()=>{if(window.pending[id]){delete window.pending[id];reject(new Error("AI请求超时"));}},70000);
+  pending[id]={resolve:resolve,reject:reject};NativeMarket.post(id,url,JSON.stringify(headers),body);
+  setTimeout(()=>{if(pending[id]){delete pending[id];reject(new Error("AI请求超时"));}},70000);
  });
 }
 window.waveCopy=function(){
