@@ -146,15 +146,15 @@ window.waveBacktest=function(){
    }else{
     const ma20=avg(i,20),ma60=avg(i,60),ma5=avg(i,5),ma10=avg(i,10);
     if(bar.close>ma20&&ma20>ma60&&ma5>ma10&&k[i+1].open>0){
-     const entry=k[i+1].open*(1+slip);
+     const entry=k[i+1].open;
      pos={entry:entry,stop:entry*(1-stop),entryIndex:i+1,date:k[i+1].date};
     }
    }
-   const e=equity[equity.length-1];peak=Math.max(peak,e);maxDD=Math.max(maxDD,(peak-e)/peak);
+   const base=equity[equity.length-1];const mark=pos&&i>=pos.entryIndex?base*(bar.close*(1-fee-slip))/(pos.entry*(1+fee+slip)):base;peak=Math.max(peak,mark);maxDD=Math.max(maxDD,(peak-mark)/peak);
   }
   if(pos){const last=k[k.length-1],sell=last.close,gross=sell/pos.entry-1,net=(sell*(1-fee-slip))/(pos.entry*(1+fee+slip))-1;trades.push({buyDate:pos.date,sellDate:last.date,buy:pos.entry,sell,days:k.length-1-pos.entryIndex+1,gross:gross*100,net:net*100,reason:"样本结束，按末日收盘估值"});equity.push(equity[equity.length-1]*(1+net));}
   let wins=trades.filter(t=>t.net>0),loss=trades.filter(t=>t.net<=0),sumWin=wins.reduce((a,t)=>a+t.net,0),sumLoss=Math.abs(loss.reduce((a,t)=>a+t.net,0));
-  peak=1;maxDD=0;for(const e of equity){peak=Math.max(peak,e);maxDD=Math.max(maxDD,(peak-e)/peak);}
+  peak=Math.max(peak,equity[equity.length-1]);maxDD=Math.max(maxDD,(peak-equity[equity.length-1])/peak);
   const total=(equity[equity.length-1]-1)*100,avgWin=wins.length?sumWin/wins.length:0,avgLoss=loss.length?loss.reduce((a,t)=>a+t.net,0)/loss.length:0;
   out.push({name:s.name,code:s.code,count:trades.length,total,winRate:trades.length?wins.length/trades.length*100:0,profitFactor:sumLoss?sumWin/sumLoss:(sumWin?99:0),avgWin,avgLoss,maxDD:maxDD*100,trades});
  }
