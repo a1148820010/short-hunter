@@ -103,6 +103,7 @@ public class MainActivity extends Activity {
         conn.setReadTimeout(65000);
         conn.setDoOutput(true);
         conn.setUseCaches(false);
+        conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("User-Agent", "ShortHunter/5.0 Android");
         JSONObject headers = new JSONObject(headersJson);
         java.util.Iterator<String> keys = headers.keys();
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         conn.setFixedLengthStreamingMode(bytes.length);
-        conn.getOutputStream().write(bytes);
+        try (java.io.OutputStream out = conn.getOutputStream()) { out.write(bytes); }
         int code = conn.getResponseCode();
         InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
         if (in == null) { conn.disconnect(); throw new RuntimeException("HTTP " + code); }
