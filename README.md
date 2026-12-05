@@ -23,3 +23,5 @@
 
 ## 构建
 GitHub Actions 在 main 推送、针对 main 的 Pull Request 和手动触发时构建APK。
+
+CI now installs explicit Android 35 SDK packages instead of the removed legacy `tools` package.
