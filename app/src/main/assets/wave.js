@@ -249,6 +249,7 @@ function journal(){return readLedger().journal;}
 function saveLedgerPair(h,j){
  const ledger=validateLedger({version:2,holdings:h,journal:j},[2]);
  localStorage.setItem(ledgerKey,JSON.stringify(ledger));
+ if(window.NativeMarket?.backgroundEnabled?.())syncBackground(ledger.holdings);
 }
 
 function showHoldings(a,quotes={}){
@@ -353,7 +354,7 @@ function recordRiskEvents(out,now=Date.now()){
  const key=x.code+"|"+tag;
  const legacyKey=x.name+"|"+tag;
  if([...fresh,...old].some(e=>(e.key===key||e.key===legacyKey)&&now>=e.time&&now-e.time<1800000))continue;
- fresh.push({key,name:x.name,tag,time:now});
+ fresh.push({key,code:x.code,name:x.name,tag,time:now});
  }
  }
  const all=[...fresh,...old].slice(0,200);
@@ -378,15 +379,62 @@ window.waveRiskScan=async function(){
  if(m20!==null&&q.price<m20)tags.push("风险：价格低于MA20");
  if(q.pct!=null&&q.pct<=-5)tags.push("风险：当日跌幅达到5%");
  if(q.rST||q.rA)tags.push("风险：ST或急跌结构");
- const threshold=Math.max(1,Math.min(30,Number($("riskStopPct").value)||8));const h=holdings().find(h=>h.code===c);if(h&&q.price<=h.cost*(1-threshold/100))tags.push("持仓风险：较录入成本下跌至少"+threshold+"%");
+ const threshold=riskThreshold();const h=holdings().find(h=>h.code===c);if(h&&q.price<=h.cost*(1-threshold/100))tags.push("持仓风险：较录入成本下跌至少"+threshold+"%");
  out.push({code:c,name:q.name+" "+c,tags:tags.length?tags:["暂无规则触发"],source:q.quality.dual?"双源校验":"东方财富单源"});
  }catch(e){out.push({name:c,tags:["行情读取失败："+e.message]});}
  }
  $("riskList").innerHTML=out.map(x=>'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.source||"无有效报价")+'</div>'+x.tags.map(t=>'<div class="waveHint">'+esc(t)+'</div>').join("")+'</div>').join("");
- try{const events=recordRiskEvents(out);showRiskHistory(events.all);$("riskNew").textContent="本次新增 "+events.fresh.length+" 条信号；相同信号30分钟内不重复记录。";}catch(e){$("riskNew").textContent="预警历史保存失败";}
+ try{const events=recordRiskEvents(out);showRiskHistory(events.all);for(const event of events.fresh)notifyRiskEvent(event);$("riskNew").textContent="本次新增 "+events.fresh.length+" 条信号；相同信号30分钟内不重复记录。";}catch(e){$("riskNew").textContent="预警历史保存失败";}
  $("riskStatus").textContent=codes.length?"扫描完成 "+codes.length+"只；规则信号非涨跌预测。":"请先录入持仓、自选或研究候选";
  }catch(e){$("riskStatus").textContent="扫描失败："+e.message;}finally{alertBusy=false;}
 };
+const riskRules=new Map([
+ ["风险：放量跌破MA10","volume-ma10"],
+ ["风险：价格低于MA20","below-ma20"],
+ ["风险：当日跌幅达到5%","daily-drop"],
+ ["风险：ST或急跌结构","structural-risk"]
+]);
+function notifyRiskEvent(event){
+ const rule=event.tag.startsWith("持仓风险：")?"holding-loss":riskRules.get(event.tag);
+ if(rule)window.NativeMarket?.notifyRisk(event.code,rule,event.tag);
+}
+function riskThreshold(){return Math.max(1,Math.min(30,Number($("riskStopPct").value)||8));}
+function syncBackground(positions){
+ try{
+  const snapshot=(positions??holdings()).map(({code,cost})=>({code,cost}));
+  return Boolean(window.NativeMarket?.syncRiskHoldings(JSON.stringify(snapshot),riskThreshold()));
+ }catch(e){return false;}
+}
+window.waveNativeStatus=function(){
+ const bridge=window.NativeMarket;
+ if(!bridge?.backgroundEnabled||!$("backgroundRiskBtn"))return;
+ const enabled=bridge.backgroundEnabled(), allowed=bridge.notificationsAllowed();
+ $("backgroundRiskBtn").textContent=enabled?"停止后台检查":"开启后台持仓检查";
+ $("nativeRiskStatus").textContent=(allowed?"系统提醒已授权":"系统提醒未授权")+" · "+(enabled?"后台持仓检查已排程":"后台检查未开启");
+};
+window.waveToggleBackgroundRisk=function(){
+ const bridge=window.NativeMarket;
+ if(!bridge)return;
+ const wasEnabled=bridge.backgroundEnabled();
+ if(!wasEnabled&&!syncBackground()){
+  $("nativeRiskStatus").textContent="持仓同步失败，请检查账本后重试";return;
+ }
+ const enabled=bridge.setBackgroundEnabled(!wasEnabled);
+ window.waveNativeStatus();
+ if(!wasEnabled&&!enabled)$("nativeRiskStatus").textContent="Android 排程失败，请稍后重试";
+ else if(enabled&&!bridge.notificationsAllowed())bridge.requestNotifications();
+};
+window.waveRiskThresholdChanged=function(){
+ if(window.NativeMarket?.backgroundEnabled?.()&&!syncBackground())
+  $("nativeRiskStatus").textContent="后台阈值保存失败，请重试";
+ try{localStorage.setItem("shortHunterRiskThreshold",String(riskThreshold()));}catch(e){}
+};
+try {
+ const stored=Number(localStorage.getItem("shortHunterRiskThreshold"));
+ if(stored>=1&&stored<=30)$("riskStopPct").value=stored;
+}catch(e){}
+if(window.NativeMarket?.backgroundEnabled?.()&&!syncBackground())window.NativeMarket.setBackgroundEnabled(false);
+window.waveNativeStatus();
 let riskTimer=null;
 function riskSession(){const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Shanghai",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const v=t=>parts.find(p=>p.type===t)?.value;const m=Number(v("hour"))*60+Number(v("minute"));return !["Sat","Sun"].includes(v("weekday"))&&((m>=570&&m<690)||(m>=780&&m<900));}
 window.waveToggleRiskMonitor=function(){

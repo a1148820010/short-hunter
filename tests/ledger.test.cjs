@@ -80,3 +80,18 @@ test('risk scans release their lock after detecting a corrupt ledger', async () 
   await window.waveRiskScan();
   assert.match(element('riskStatus').textContent,/请先录入/);
 });
+
+test('foreground stock losses are sent once to the Android notification bridge', async () => {
+  const {context,window,storage}=setup({[ledgerKey]:seed});
+  const posted=[];
+  window.NativeMarket={notifyRisk:(...args)=>posted.push(args)};
+  vm.runInContext(`
+    const watch=['000001'];
+    async function analyze(){return {name:'平安银行',quality:{valid:true},price:8,pct:-1,ma10:9,lines:[]};}
+  `,context);
+  await window.waveRiskScan();
+  await window.waveRiskScan();
+  assert.equal(posted.length,1);
+  assert.deepEqual(posted[0],['000001','holding-loss','持仓风险：较录入成本下跌至少8%']);
+  assert.match(storage.get('shortHunterRiskHistoryV1'),/000001/);
+});

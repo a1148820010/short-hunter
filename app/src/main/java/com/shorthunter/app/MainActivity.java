@@ -1,6 +1,11 @@
 package com.shorthunter.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
+import android.os.Build;
+import android.provider.Settings;
+import android.webkit.WebResourceRequest;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -19,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
+    private static final String HOME = "file:///android_asset/index.html";
     private WebView webView;
     private final ExecutorService executor = Executors.newFixedThreadPool(6);
 
@@ -27,22 +33,78 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
-        webView.getSettings().setAllowFileAccess(true);
+        webView.getSettings().setAllowFileAccess(false);
+        webView.getSettings().setAllowContentAccess(false);
         webView.addJavascriptInterface(new MarketBridge(), "NativeMarket");
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !HOME.equals(request.getUrl().toString());
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient());
-        webView.loadUrl("file:///android_asset/index.html");
+        webView.loadUrl(HOME);
         setContentView(webView);
     }
 
+    private void evaluate(String script) {
+        if (webView != null && !isDestroyed()) webView.evaluateJavascript(script, null);
+    }
+
+    private void refreshRiskStatus() {
+        evaluate("window.waveNativeStatus?.()");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        refreshRiskStatus();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        refreshRiskStatus();
+    }
+
     public class MarketBridge {
+        @JavascriptInterface public boolean notificationsAllowed() { return RiskNotifications.allowed(MainActivity.this); }
+
+        @JavascriptInterface public void requestNotifications() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 200);
+                } else if (Build.VERSION.SDK_INT >= 26 && !notificationsAllowed()) {
+                    startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                } else refreshRiskStatus();
+            });
+        }
+
+        @JavascriptInterface public boolean backgroundEnabled() { return HoldingRiskJob.isEnabled(MainActivity.this); }
+
+        @JavascriptInterface public boolean setBackgroundEnabled(boolean enabled) {
+            return HoldingRiskJob.setEnabled(MainActivity.this, enabled);
+        }
+
+        @JavascriptInterface public boolean syncRiskHoldings(String json, double threshold) {
+            try {
+                HoldingRiskJob.updateSnapshot(MainActivity.this, json, threshold);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface public boolean notifyRisk(String code, String rule, String message) {
+            if (!rule.matches("[a-z0-9-]{1,32}") || message.length() > 160) return false;
+            return RiskNotifications.show(MainActivity.this, code, rule, message);
+        }
+
         @JavascriptInterface public void get(final String requestId, final String url) {
             executor.execute(() -> {
                 String result;
-                try { result = httpGetWithRetry(url, 3); }
+                try { result = MarketHttp.get(url, null); }
                 catch (Exception e) { result = "__ERROR__" + e.getClass().getSimpleName() + ": " + e.getMessage(); }
                 final String js = "window.__nativeResult(" + JSONObject.quote(requestId) + "," + JSONObject.quote(result) + ");";
-                runOnUiThread(() -> webView.evaluateJavascript(js, null));
+                runOnUiThread(() -> evaluate(js));
             });
         }
 
@@ -52,47 +114,10 @@ public class MainActivity extends Activity {
                 try { result = httpPost(target, headersJson, body); }
                 catch (Exception e) { result = "__ERROR__" + e.getClass().getSimpleName() + ": " + e.getMessage(); }
                 final String js = "window.__nativeResult(" + JSONObject.quote(requestId) + "," + JSONObject.quote(result) + ");";
-                runOnUiThread(() -> webView.evaluateJavascript(js, null));
+                runOnUiThread(() -> evaluate(js));
             });
         }
     }
-
-    private String httpGetWithRetry(String target, int attempts) throws Exception {
-        Exception last = null;
-        for (int i=0;i<attempts;i++) {
-            try { return httpGet(target); }
-            catch (Exception e) {
-                last = e;
-                try { Thread.sleep(450L * (i + 1)); } catch (InterruptedException ignored) {}
-            }
-        }
-        throw last != null ? last : new RuntimeException("请求失败");
-    }
-
-    private String httpGet(String target) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(9000);
-        conn.setReadTimeout(12000);
-        conn.setUseCaches(false);
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36 ShortHunter/3.0");
-        conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
-        conn.setRequestProperty("Accept-Encoding", "identity");
-        conn.setRequestProperty("Connection", "close");
-        conn.setRequestProperty("Referer", "https://quote.eastmoney.com/");
-        int code = conn.getResponseCode();
-        InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
-        if (in == null) { conn.disconnect(); throw new RuntimeException("HTTP " + code); }
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) sb.append(line);
-        reader.close(); conn.disconnect();
-        if (code < 200 || code >= 400) throw new RuntimeException("HTTP " + code);
-        if (sb.length() == 0) throw new RuntimeException("服务器返回空数据");
-        return sb.toString();
-    }
-
 
     private String httpPost(String target, String headersJson, String body) throws Exception {
         URL url = new URL(target);
@@ -130,7 +155,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         executor.shutdownNow();
-        if (webView != null) webView.destroy();
+        if (webView != null) {
+            webView.removeJavascriptInterface("NativeMarket");
+            webView.destroy();
+            webView = null;
+        }
         super.onDestroy();
     }
 }
