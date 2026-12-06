@@ -90,7 +90,7 @@ window.waveMarketScan=async function(){
 };
 let waveBusy=false;
 window.waveScan=async function(){
- if(waveBusy)return;
+ if(waveBusy||reportBusy)return;
  waveBusy=true;
  try {
  const list=$("waveStocks").value.split(/[\n,，]/).map(x=>x.trim()).filter(Boolean).slice(0,30);
@@ -105,8 +105,8 @@ window.waveScan=async function(){
    const mom20=ks.length>20?(s.price/ks[ks.length-21].close-1)*100:null;
    const mom60=ks.length>60?(s.price/ks[ks.length-61].close-1)*100:null;
    const fresh=Boolean(s.quality&&s.quality.valid&&ks.length>=60);
-   const technical=(ks.length>=20&&s.price>=ma20?10:0)+(ks.length>=60&&s.price>=ma60?10:0)+(s.ma5>=s.ma10?5:0)+(mom20!==null&&mom20>0?5:0)+(mom60!==null&&mom60>0?5:0)+(fresh?5:0);
-   const flow=(s.main>0?10:0)+(s.turn>=2&&s.turn<=15?5:0)+(s.amount>=1e8?5:0);
+   const technical=s.quality.valid ? (ks.length>=20&&s.price>=ma20?10:0)+(ks.length>=60&&s.price>=ma60?10:0)+(s.ma5>=s.ma10?5:0)+(mom20!==null&&mom20>0?5:0)+(mom60!==null&&mom60>0?5:0)+(fresh?5:0) : 0;
+   const flow=s.quality.valid ? (s.main>0?10:0)+(s.turn>=2&&s.turn<=15?5:0)+(s.amount>=1e8?5:0) : 0;
    next.push(Object.assign({},s,{ma20:ma20,ma60:ma60,mom20:mom20,mom60:mom60,technical:technical,flow:flow,marketScore:technical+flow,complete:fresh}));
   }catch(e){next.push({name:q,error:e.message,marketScore:0,complete:false});}
  }
@@ -137,7 +137,9 @@ function buildPrompt(){
  "当前行情快照（仅作输入，可能延迟，请重新核验）：\\n"+JSON.stringify(snap,null,2)+
  "\\n\\n请输出：总排名、逐股分析、最优先研究标的、风险清单、未来1-3个月观察指标、交易计划和数据缺口。";
 }
+let reportBusy=false;
 window.waveGenerate=async function(){
+ if(reportBusy||waveBusy)return;
  if(!rows.length){$("waveReport").textContent="请先读取行情并评分。";return;}
  promptText=buildPrompt();
  if(mode==="manual"){reportText=promptText;$("waveReport").textContent="手动协作提示词已生成。复制后粘贴到ChatGPT、Claude或其他AI即可。\\n\\n"+promptText;saveHistory("手动提示词已生成");return;}
@@ -147,13 +149,14 @@ window.waveGenerate=async function(){
  let headers={},body={};
  if(provider==="anthropic"){headers={"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"};body={model:model,max_tokens:3500,messages:[{role:"user",content:promptText}]};}
  else{headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"};body={model:model,temperature:0.2,max_tokens:3500,messages:[{role:"system",content:"你是谨慎的A股研究分析师。严禁编造来源、实时数据和财务数据。明确区分事实与推断。"}, {role:"user",content:promptText}]};}
+ reportBusy=true;
  $("waveReport").textContent="正在调用"+provider+"…";
  try{
   const raw=await nativePost(endpoint,headers,JSON.stringify(body)),data=JSON.parse(raw);
   const answer=provider==="anthropic"?(data.content||[]).map(x=>x.text||"").join("\n"):(data.choices&&data.choices[0]&&data.choices[0].message?data.choices[0].message.content:"");
   if(!answer)throw new Error(data.error&&data.error.message?data.error.message:"服务商没有返回文本，请检查模型名称、额度和API权限。");
   reportText=answer;$("waveReport").textContent=answer;saveHistory("API分析完成："+provider+"/"+model);
- }catch(e){$("waveReport").textContent="API调用失败："+e.message+"\\n\\n你仍可切换到手动协作模式，复制研究提示词。";reportText=promptText;}
+ }catch(e){$("waveReport").textContent="API调用失败："+e.message+"\\n\\n你仍可切换到手动协作模式，复制研究提示词。";reportText=promptText;}finally{reportBusy=false;}
 };
 function nativePost(url,headers,body){
  return new Promise((resolve,reject)=>{
@@ -182,7 +185,7 @@ function renderHistory(){
  let h=[];try{const saved=JSON.parse(localStorage.getItem("waveResearchHistory")||"[]");if(Array.isArray(saved))h=saved.filter(x=>x && typeof x.label==="string");}catch(e){}
  $("waveHistory").innerHTML=h.length?h.map(x=>"<div class='waveStock'><b>"+esc(x.label)+"</b><div class='waveHint'>"+esc(x.date)+" · "+x.count+"只候选</div></div>").join(""):"暂无记录。";
 }
-window.waveClear=function(){if(waveBusy)return;rows=[];promptText="";reportText="";$("waveResults").innerHTML='<div class="empty">等待扫描</div>';$("waveReport").textContent="尚未生成报告。";$("waveStatus").textContent="已清空候选结果。";};
+window.waveClear=function(){if(waveBusy||reportBusy)return;rows=[];promptText="";reportText="";$("waveResults").innerHTML='<div class="empty">等待扫描</div>';$("waveReport").textContent="尚未生成报告。";$("waveStatus").textContent="已清空候选结果。";};
 
 let backtestBusy=false;
 window.waveBacktest=async function(){

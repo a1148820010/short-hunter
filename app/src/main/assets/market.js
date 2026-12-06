@@ -51,10 +51,10 @@ async function tencentQuote(code) {
 }
 
 function quoteQuality(primary, secondary, quoteTime, now = new Date(), open = marketInfo(now).open) {
-  const age = quoteTime ? (now - quoteTime)/1000 : null;
+  const age = quoteTime && Number.isFinite(quoteTime.getTime()) ? (now - quoteTime)/1000 : null;
   const otherAge = secondary ? (now - secondary.time)/1000 : null;
   const stale = age === null || age < -60 || age > 7*86400 || (open && age > 120);
-  const dual = Boolean(primary > 0 && quoteTime && secondary && otherAge >= -60
+  const dual = Boolean(primary > 0 && age !== null && secondary && otherAge >= -60
     && shDate(quoteTime) === shDate(secondary.time) && (!open || otherAge <= 120));
   const diff = dual ? Math.abs(primary-secondary.price)/primary*100 : null;
   const divergent = diff !== null && diff > 0.8;
@@ -78,7 +78,8 @@ async function getStockQuote(r) {
   ]);
   const d = response?.data;
   if (d?.f57 !== r.code || !(n(d.f43) > 0)) throw Error('东方财富未返回匹配的有效报价');
-  const now = new Date(), quoteTime = n(d.f86)>0 ? new Date(n(d.f86)*1000) : null;
+  const now = new Date(), candidate = new Date((n(d.f86) ?? 0)*1000);
+  const quoteTime = n(d.f86)>0 && Number.isFinite(candidate.getTime()) ? candidate : null;
   const price=n(d.f43);
   const quality=quoteQuality(price,tx,quoteTime,now);
   return {d, price, quoteTime, quality, txPrice:quality.dual ? tx.price : null};

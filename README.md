@@ -36,6 +36,7 @@
 
 ```sh
 node --test tests/*.test.cjs
+node scripts/verify-market.cjs
 gradle :app:assembleRelease :app:assembleReleaseAndroidTest
 ```
 

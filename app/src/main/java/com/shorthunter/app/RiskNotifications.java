@@ -48,7 +48,7 @@ final class RiskNotifications {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         try {
-            manager.notify(code, 1, notification.setSmallIcon(android.R.drawable.ic_dialog_alert)
+            manager.notify(key, 1, notification.setSmallIcon(android.R.drawable.ic_dialog_alert)
                     .setContentTitle("超短猎手 · " + code).setContentText(text)
                     .setStyle(new Notification.BigTextStyle().bigText(text))
                     .setVisibility(Notification.VISIBILITY_PRIVATE)

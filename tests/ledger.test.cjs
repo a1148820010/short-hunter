@@ -95,3 +95,18 @@ test('foreground stock losses are sent once to the Android notification bridge',
   assert.deepEqual(posted[0],['000001','holding-loss','持仓风险：较录入成本下跌至少8%']);
   assert.match(storage.get('shortHunterRiskHistoryV1'),/000001/);
 });
+
+test('an oversell cannot append a ledger journal entry', () => {
+  const {window,element,storage}=setup({[ledgerKey]:seed});
+  for (const [id,value] of Object.entries({tradeCode:'000001',tradeSide:'sell',tradeQty:'101',tradePrice:'12',tradeFee:'5',tradeDate:'2026-12-06'})) element(id).value=value;
+  window.waveRecordTrade();
+  assert.equal(storage.get(ledgerKey),seed);
+  assert.match(element('journalStatus').textContent,/卖出数量超过/);
+});
+
+test('legacy backup restores both arrays to the canonical ledger', () => {
+  const {window,element,storage}=setup({[ledgerKey]:'{"version":2}'});
+  element('ledgerRestore').value=JSON.stringify({version:1,holdings:[{code:'000001',qty:100,cost:10}],journal:[]});
+  window.waveRestoreLedger();
+  assert.equal(storage.get(ledgerKey),seed);
+});
