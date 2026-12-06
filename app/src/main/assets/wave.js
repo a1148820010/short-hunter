@@ -84,7 +84,7 @@ window.waveScan=async function(){
  $("waveStatus").textContent="正在读取行情与历史K线…";rows=[];
  for(const q of list){
   try{
-   const s=await window.analyze(q),ks=s.lines;
+   const s=await analyze(q),ks=s.lines;
    [s.fundamentals,s.announcements]=await Promise.all([fundamentals(s.code),announcements(s.code)]);
    const ma20=ks.slice(-20).reduce((a,b)=>a+b.close,0)/Math.min(20,ks.length);
    const ma60=ks.slice(-60).reduce((a,b)=>a+b.close,0)/Math.min(60,ks.length);
@@ -250,7 +250,7 @@ window.waveAddHolding=function(){
 };
 window.waveRemoveHolding=function(i){const a=holdings();if(!a[i]||!confirm("移除此持仓记录？不会执行卖出。"))return;a.splice(i,1);saveLedgerPair(a,journal());showHoldings(a);};
 let holdingsBusy=false;
-window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;try{const a=holdings(),q={};for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}catch(e){$("holdStatus").textContent="刷新失败："+e.message;}finally{holdingsBusy=false;}};
+window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;try{const a=holdings(),q={};for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await analyze(h.code,{quoteOnly:true});}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}catch(e){$("holdStatus").textContent="刷新失败："+e.message;}finally{holdingsBusy=false;}};
 
 function showJournal(){const a=journal();$("journalList").innerHTML=a.length?a.slice().reverse().map(t=>'<div class="waveStock"><b>'+esc(t.code)+' '+(t.side==="buy"?"买入":"卖出")+'</b> '+t.qty+'股 × '+fmt(t.price)+'<div class="waveHint">'+esc(t.date)+'；费用 '+fmt(t.fee)+'元；'+esc(t.note)+'</div></div>').join(""):"暂无交易流水";}
 function applyTradeToHoldings(a,t){
