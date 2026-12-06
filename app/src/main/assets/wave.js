@@ -240,7 +240,7 @@ window.waveAddHolding=function(){
 };
 window.waveRemoveHolding=function(i){const a=holdings();if(!a[i]||!confirm("移除此持仓记录？不会执行卖出。"))return;a.splice(i,1);localStorage.setItem(holdingsKey,JSON.stringify(a));showHoldings(a);};
 let holdingsBusy=false;
-window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;const a=holdings(),q={};try{for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await window.analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}finally{holdingsBusy=false;}};
+window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;const a=holdings(),q={};try{for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}finally{holdingsBusy=false;}};
 const journalKey="shortHunterJournalV1";
 function journal(){try{const a=JSON.parse(localStorage.getItem(journalKey)||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
 function showJournal(){const a=journal();$("journalList").innerHTML=a.length?a.slice().reverse().map(t=>'<div class="waveStock"><b>'+esc(t.code)+' '+(t.side==="buy"?"买入":"卖出")+'</b> '+t.qty+'股 × '+fmt(t.price)+'<div class="waveHint">'+esc(t.date)+'；费用 '+fmt(t.fee)+'元；'+esc(t.note)+'</div></div>').join(""):"暂无交易流水";}
@@ -256,7 +256,7 @@ window.waveJournalStats=function(){
  for(const t of journal().slice().sort((a,b)=>a.date.localeCompare(b.date))){
  let p=positions.get(t.code)||{qty:0,cost:0};
  if(t.side==="buy"){p.cost+=t.qty*t.price+t.fee;p.qty+=t.qty;}
- else if(t.qty<=p.qty){const allocated=p.cost*t.qty/p.qty,profit=t.qty*t.price-t.fee-allocated;realized+=profit;closed++;if(profit>0)wins++;p.cost-=allocated;p.qty-=t.qty;}
+ else if(t.qty<=p.qty){const allocated=p.cost*t.qty/p.qty,profit=t.qty*t.price-t.fee-allocated;realized+=profit;closed++;if(profit>0)wins++;p.cost-=allocated;p.qty-=t.qty;if(p.qty===0)p.cost=0;}
  else{unmatched++;continue;}
  positions.set(t.code,p);
  }
