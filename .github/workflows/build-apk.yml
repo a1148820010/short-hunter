@@ -26,6 +26,8 @@ jobs:
       - name: Run JavaScript tests
         shell: bash
         run: node --test tests/*.test.cjs | tee javascript-tests.txt
+      - name: Check Android acceptance script syntax
+        run: bash -n scripts/android-smoke.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
