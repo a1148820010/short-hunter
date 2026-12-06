@@ -1,0 +1,82 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function setup(initial = {}) {
+  const storage = new Map(Object.entries(initial)), elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, {value:'', textContent:'', innerHTML:''});
+    return elements.get(id);
+  };
+  const window = {};
+  const context = vm.createContext({
+    window, document:{getElementById:element}, confirm:()=>true,
+    navigator:{clipboard:{writeText:async()=>{throw Error('denied');}}},
+    localStorage:{
+      getItem:key=>storage.get(key) ?? null,
+      setItem:(key,value)=>storage.set(key,value)
+    },
+    shDate:()=> '2026-12-06',
+    supportedStock:code=>/^(00|30|60|68)\d{4}$/.test(code)
+  });
+  vm.runInContext(fs.readFileSync('app/src/main/assets/wave.js','utf8'),context);
+  return {window, element, context, storage};
+}
+const ledgerKey = 'shortHunterLedgerV2';
+const seed = JSON.stringify({version:2,holdings:[{code:'000001',qty:100,cost:10}],journal:[]});
+
+test('a same-day purchase records the fill and updates weighted cost together', () => {
+  const {window,element,storage} = setup({[ledgerKey]:seed});
+  for (const [id,value] of Object.entries({tradeCode:'000001',tradeSide:'buy',tradeQty:'100',tradePrice:'12',tradeFee:'5',tradeDate:'2026-12-06'})) element(id).value=value;
+  window.waveRecordTrade();
+  const ledger=JSON.parse(storage.get(ledgerKey));
+  assert.deepEqual(ledger.holdings,[{code:'000001',qty:200,cost:11.025}]);
+  assert.equal(ledger.journal.length,1);
+});
+
+test('restore rejects impossible dates before changing persisted state', () => {
+  const {window,element,storage} = setup({[ledgerKey]:seed});
+  element('ledgerRestore').value=JSON.stringify({version:1,holdings:[],journal:[
+    {code:'000001',qty:100,price:10,side:'buy',fee:0,date:'2026-02-30',note:''}
+  ]});
+  window.waveRestoreLedger();
+  assert.equal(storage.get(ledgerKey),seed);
+  assert.match(element('journalStatus').textContent,/恢复失败/);
+});
+
+test('damaged holdings are detected and input failures are reported without throwing', () => {
+  const corrupt=JSON.stringify({version:2,holdings:[{code:'000001',qty:-1,cost:10}],journal:[]});
+  const {window,storage,element} = setup({[ledgerKey]:corrupt});
+  element('holdCode').value='600519';
+  element('holdQty').value='100';
+  element('holdCost').value='10';
+  assert.match(element('holdStatus').textContent,/账本读取失败/);
+  assert.doesNotThrow(()=>window.waveAddHolding());
+  assert.equal(storage.get(ledgerKey),corrupt);
+});
+
+test('risk cooldown follows stock code across a display name change', async () => {
+  const {context,window,storage}=setup();
+  vm.runInContext(`
+    const watch=['000001'];
+    let name='旧简称';
+    async function analyze(){return {name, quality:{valid:true}, price:8, pct:-6, ma10:9, lines:[]};}
+  `,context);
+  await window.waveRiskScan();
+  vm.runInContext("name='新简称'",context);
+  await window.waveRiskScan();
+  const history=JSON.parse(storage.get('shortHunterRiskHistoryV1'));
+  assert.equal(history.length,1);
+  assert.equal(history[0].key,'000001|风险：当日跌幅达到5%');
+});
+
+test('risk scans release their lock after detecting a corrupt ledger', async () => {
+  const {context,window,storage,element}=setup({[ledgerKey]:'{"version":2}'});
+  vm.runInContext('let watch=[]',context);
+  await window.waveRiskScan();
+  assert.match(element('riskStatus').textContent,/扫描失败/);
+  storage.set(ledgerKey,JSON.stringify({version:2,holdings:[],journal:[]}));
+  await window.waveRiskScan();
+  assert.match(element('riskStatus').textContent,/请先录入/);
+});
