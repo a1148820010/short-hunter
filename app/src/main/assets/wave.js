@@ -272,5 +272,30 @@ window.waveRestoreLedger=function(){
  showHoldings(holdings());showJournal();waveJournalStats();$("journalStatus").textContent="恢复完成";
  }catch(e){$("journalStatus").textContent="恢复失败："+e.message;}
 };
+let alertBusy=false;
+window.waveRiskScan=async function(){
+ if(alertBusy)return;alertBusy=true;
+ try{
+ const codes=[...new Set([...holdings().map(h=>h.code),...watch,...rows.map(r=>r.code)].filter(c=>/^(00|30|60|68)\d{4}$/.test(c)))].slice(0,30),out=[];
+ for(const c of codes){
+ $("riskStatus").textContent="读取 "+c+" 东方财富/腾讯行情…";
+ try{
+ const q=await analyze(c),tags=[];
+ if(!q.quality?.valid){out.push({name:c,tags:["数据异常，禁止生成交易信号"]});continue;}
+ const k=q.lines||[],avg=p=>k.length>=p?k.slice(-p).reduce((a,b)=>a+b.close,0)/p:null,m20=avg(20),m60=avg(60);
+ if(q.closeOK)tags.push("短线观察：缩量、站上MA10、资金净流入及换手条件满足");
+ if(m20!==null&&m60!==null&&q.price>m20&&m20>m60)tags.push("波段观察：价格 > MA20 > MA60");
+ if(q.price<q.ma10&&q.vr!=null&&q.vr>1.3)tags.push("风险：放量跌破MA10");
+ if(m20!==null&&q.price<m20)tags.push("风险：价格低于MA20");
+ if(q.pct!=null&&q.pct<=-5)tags.push("风险：当日跌幅达到5%");
+ if(q.rST||q.rA)tags.push("风险：ST或急跌结构");
+ const h=holdings().find(h=>h.code===c);if(h&&q.price<=h.cost*.92)tags.push("持仓风险：较录入成本下跌至少8%（默认观察阈值）");
+ out.push({name:q.name+" "+c,tags:tags.length?tags:["暂无规则触发"],source:q.quality.dual?"双源校验":"东方财富单源"});
+ }catch(e){out.push({name:c,tags:["行情读取失败："+e.message]});}
+ }
+ $("riskList").innerHTML=out.map(x=>'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.source||"无有效报价")+'</div>'+x.tags.map(t=>'<div class="waveHint">'+esc(t)+'</div>').join("")+'</div>').join("");
+ $("riskStatus").textContent=codes.length?"扫描完成 "+codes.length+"只；规则信号非涨跌预测。":"请先录入持仓、自选或研究候选";
+ }finally{alertBusy=false;}
+};
 renderHistory();showHoldings(holdings());showJournal();waveJournalStats();
 })();
