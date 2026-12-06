@@ -175,53 +175,37 @@ function renderHistory(){
 }
 window.waveClear=function(){if(waveBusy)return;rows=[];promptText="";reportText="";$("waveResults").innerHTML='<div class="empty">等待扫描</div>';$("waveReport").textContent="尚未生成报告。";$("waveStatus").textContent="已清空候选结果。";};
 
-async function historyForBacktest(code){
- const j=await getJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?secid="+sid(code)+"&klt=101&fqt=1&lmt=1250&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61");
- const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const raw=j?.data?.klines;
- if(!Array.isArray(raw))throw Error("历史行情缺失");
- return [...new Map(raw.map(t=>{const a=t.split(",");return {date:a[0],open:+a[1],close:+a[2],high:+a[3],low:+a[4],vol:+a[5]};}).filter(b=>b.date<today&&[b.open,b.close,b.high,b.low,b.vol].every(v=>Number.isFinite(v)&&v>0)).map(b=>[b.date,b])).values()].sort((a,b)=>a.date.localeCompare(b.date));
-}
 let backtestBusy=false;
 window.waveBacktest=async function(){
- if(backtestBusy)return;backtestBusy=true;
- try{
- const fee=Math.max(0,Number($("btFee").value)||0)/100;
- const slip=Math.max(0,Number($("btSlip").value)||0)/100;
- const stop=Math.max(1,Math.min(30,Number($("btStop").value)||8))/100;
- const maxHold=Math.max(5,Math.min(120,Number($("btHold").value)||60));
- const out=[];
- for(const s of rows.slice()){
-  if(!s.error){try{$('btSummary').textContent='正在读取 '+s.name+' 多年历史日K…';s.backtestLines=await historyForBacktest(s.code);}catch(e){out.push({name:s.name,error:'历史数据读取失败：'+e.message});continue;}}
-  if(s.error||!s.backtestLines||s.backtestLines.length<75){out.push({name:s.name,code:s.code,error:"有效日K不足75根"});continue;}
-  const k=s.backtestLines, trades=[], equity=[1];let pos=null,peak=1,maxDD=0;
-  const avg=(i,p)=>{let z=0;for(let j=i-p+1;j<=i;j++)z+=k[j].close;return z/p;};
-  const tax=0.0005;let pendingBuy=false,pendingSell="",blocked=0,openReturn=null;
-  const locked=(i,up)=>{const b=k[i],p=k[i-1];return Math.abs(b.high-b.low)<0.000001&&(up?b.close>p.close:b.close<p.close);};
-  const netAt=(price)=>price*(1-fee-slip-tax)/(pos.entry*(1+fee+slip))-1;
-  for(let i=60;i<k.length;i++){
-   const bar=k[i];
-   if(pendingBuy&&!pos){if(!locked(i,true)){pos={entry:bar.open,stop:bar.open*(1-stop),entryIndex:i,date:bar.date};}else blocked++;pendingBuy=false;}
-   if(pos&&i>pos.entryIndex){
-    let price=null,reason="";
-    if(pendingSell){price=bar.open;reason=pendingSell;}
-    else if(bar.low<=pos.stop){price=Math.min(bar.open,pos.stop);reason="止损（含跳空）";}
-    if(price!==null){if(locked(i,false)){blocked++;pendingSell=reason;}else{const net=netAt(price);trades.push({buyDate:pos.date,sellDate:bar.date,buy:pos.entry,sell:price,days:i-pos.entryIndex+1,gross:(price/pos.entry-1)*100,net:net*100,reason});equity.push(equity.at(-1)*(1+net));pos=null;pendingSell="";}}
-   }
-   if(pos&&!pendingSell&&(bar.close<avg(i,20)||avg(i,5)<avg(i,10)||i-pos.entryIndex+1>=maxHold))pendingSell=i-pos.entryIndex+1>=maxHold?"达到最长持仓":"趋势转弱";
-   if(!pos&&i<k.length-1&&bar.close>avg(i,20)&&avg(i,20)>avg(i,60)&&avg(i,5)>avg(i,10))pendingBuy=true;
-   const mark=equity.at(-1)*(pos?1+netAt(bar.close):1);peak=Math.max(peak,mark);maxDD=Math.max(maxDD,(peak-mark)/peak);
-  }
-  if(pos){openReturn=netAt(k.at(-1).close)*100;equity.push(equity.at(-1)*(1+openReturn/100));}
-  let wins=trades.filter(t=>t.net>0),loss=trades.filter(t=>t.net<=0),sumWin=wins.reduce((a,t)=>a+t.net,0),sumLoss=Math.abs(loss.reduce((a,t)=>a+t.net,0));
-  peak=Math.max(peak,equity[equity.length-1]);maxDD=Math.max(maxDD,(peak-equity[equity.length-1])/peak);
-  const total=(equity[equity.length-1]-1)*100,avgWin=wins.length?sumWin/wins.length:0,avgLoss=loss.length?loss.reduce((a,t)=>a+t.net,0)/loss.length:0;
-  out.push({name:s.name,code:s.code,period:k[0].date+' 至 '+k[k.length-1].date,count:trades.length,total,blocked,openReturn,winRate:trades.length?wins.length/trades.length*100:0,profitFactor:sumLoss?sumWin/sumLoss:(sumWin?99:0),avgWin,avgLoss,maxDD:maxDD*100,trades});
+ if(backtestBusy)return;
+ backtestBusy=true;
+ try {
+ const read=id=>Number($(id).value);
+ const commission=read('btFee')/100, slip=read('btSlip')/100, stop=read('btStop')/100;
+ const maxHold=read('btHold'), capital=read('btCapital'), minCommission=read('btMinimum');
+ if(![commission,slip,stop,capital,minCommission].every(Number.isFinite)
+  || commission<0 || commission>.01 || slip<0 || slip>.01 || stop<.01 || stop>.3
+  || !Number.isInteger(maxHold) || maxHold<5 || maxHold>120 || capital<1000 || capital>1e9 || minCommission<0 || minCommission>100){
+  $('btSummary').textContent='请检查本金、费用、滑点、止损和持仓期限。';return;
+ }
+ const out=[],today=shDate(new Date());
+ for(const stock of rows.slice()){
+  try {
+   if(stock.error || !supportedStock(stock.code))throw Error('候选代码或行情无效');
+   $('btSummary').textContent='正在读取 '+stock.name+' 历史日K…';
+   const stockRef={code:stock.code,secid:sid(stock.code)};
+   const [adjusted,raw]=await Promise.all([loadHistory(stockRef,1250),loadHistory(stockRef,1250,false)]);
+   const adjustedBars=adjusted.lines.filter(b=>b.date<today), rawBars=raw.lines.filter(b=>b.date<today);
+   const dates=new Set(adjustedBars.map(b=>b.date));
+   if(rawBars.filter(b=>dates.has(b.date)).length<75)throw Error('配对后的有效日K不足75根');
+   const result=runBacktest(adjustedBars,rawBars,{code:stock.code,capital,commission,minCommission,slip,stop,maxHold});
+   out.push({...result,name:stock.name,code:stock.code,sources:adjusted.source+'（前复权） / '+raw.source+'（未复权）'});
+  }catch(e){out.push({name:stock.name,error:e.message});}
  }
  const valid=out.filter(x=>!x.error);
  const agg=valid.flatMap(x=>x.trades||[]),wins=agg.filter(t=>t.net>0),loss=agg.filter(t=>t.net<=0);
- $("btSummary").innerHTML=valid.length?'<div class="wavePill">回测股票 '+valid.length+'只</div><div class="wavePill">交易 '+agg.length+'笔</div><div class="wavePill">整体胜率 '+(agg.length?(wins.length/agg.length*100).toFixed(1):"--")+'%</div><div class="wavePill">平均单笔 '+(agg.length?(agg.reduce((a,t)=>a+t.net,0)/agg.length).toFixed(2):"--")+'%</div><div class="waveHint">各股结果按独立资金曲线模拟，不代表组合收益。独立请求最多1250根前复权日K，排除当日未完成K线；实际覆盖取决于接口及上市日期。卖出印花税按固定0.05%估算；一字上涨/下跌保守限制买卖，不等同真实涨跌停判定；未完整模拟停牌、分红及历史税率变化。未平仓按末日估值，不计入胜率。</div>':"请先读取行情并评分。";
- $("btResults").innerHTML=out.map(x=>x.error?'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.error)+'</div></div>':'<div class="waveStock"><div class="waveStockTop"><span>'+esc(x.name)+' <small>'+esc(x.code)+'</small></span><b>'+x.total.toFixed(2)+'%</b></div><div class="waveHint">'+esc(x.period)+'；受限成交 '+x.blocked+' 次；未平仓 '+(x.openReturn==null?'无':fmt(x.openReturn)+'%')+'</div><span class="wavePill">交易 '+x.count+'笔</span><span class="wavePill">胜率 '+x.winRate.toFixed(1)+'%</span><span class="wavePill">盈亏比 '+(x.profitFactor>=99?"无亏损样本":x.profitFactor.toFixed(2))+'</span><span class="wavePill">最大回撤 '+x.maxDD.toFixed(2)+'%</span><span class="wavePill">平均盈利 '+x.avgWin.toFixed(2)+'%</span><span class="wavePill">平均亏损 '+x.avgLoss.toFixed(2)+'%</span><details style="margin-top:8px"><summary>查看交易明细（'+x.count+'笔）</summary>'+x.trades.map(t=>'<div class="waveHint">'+esc(t.buyDate)+' 买入 '+fmt(t.buy)+' → '+esc(t.sellDate)+' 卖出 '+fmt(t.sell)+'；'+t.days+'根K线；净收益 '+t.net.toFixed(2)+'%；'+esc(t.reason)+'</div>').join('')+'</details></div>').join('');
+ $("btSummary").innerHTML=valid.length?'<div class="wavePill">回测股票 '+valid.length+'只</div><div class="wavePill">交易 '+agg.length+'笔</div><div class="wavePill">整体胜率 '+(agg.length?(wins.length/agg.length*100).toFixed(1):"--")+'%</div><div class="wavePill">平均单笔 '+(agg.length?(agg.reduce((a,t)=>a+t.net,0)/agg.length).toFixed(2):"--")+'%</div><div class="waveHint">各股结果按独立资金曲线模拟，不代表组合收益。前复权生成信号、未复权模拟成交。按资金及股数申报规则估算，含佣金下限、过户费、历史印花税及滑点；停牌条不成交，涨跌停使用规则价保守拦截。历史ST、无涨跌幅限制日及公司行动记录不完整；未加回现金分红或调整实际股数。未平仓按末日估值，不计入胜率。</div>':"请先读取行情并评分。";
+ $("btResults").innerHTML=out.map(x=>x.error?'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.error)+'</div></div>':'<div class="waveStock"><div class="waveStockTop"><span>'+esc(x.name)+' <small>'+esc(x.code)+'</small></span><b>'+x.total.toFixed(2)+'%</b></div><div class="waveHint">'+esc(x.period)+' · '+esc(x.sources)+'；受限成交 '+x.blocked+' 次；未平仓 '+(x.openReturn==null?'无':fmt(x.openReturn)+'%')+'</div><span class="wavePill">交易 '+x.count+'笔</span><span class="wavePill">胜率 '+x.winRate.toFixed(1)+'%</span><span class="wavePill">盈亏比 '+(x.profitFactor===null?"--":x.profitFactor.toFixed(2))+'</span><span class="wavePill">最大回撤 '+x.maxDD.toFixed(2)+'%</span><span class="wavePill">平均盈利 '+x.avgWin.toFixed(2)+'%</span><span class="wavePill">平均亏损 '+x.avgLoss.toFixed(2)+'%</span><details style="margin-top:8px"><summary>查看交易明细（'+x.count+'笔）</summary>'+x.trades.map(t=>'<div class="waveHint">'+esc(t.buyDate)+' 买入 '+fmt(t.buy)+' → '+esc(t.sellDate)+' 卖出 '+fmt(t.sell)+'；'+t.days+'根K线；'+t.qty+'股；交易费用 '+fmt(t.fees)+'元；净收益 '+t.net.toFixed(2)+'%；'+esc(t.reason)+'</div>').join('')+'</details></div>').join('');
  if(!agg.length)$("btSummary").innerHTML+='<div class="waveHint">当前规则未产生完整交易，不能据此判断策略有效。</div>';
 }finally{backtestBusy=false;}
 };

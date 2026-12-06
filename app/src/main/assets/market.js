@@ -14,8 +14,8 @@ function cleanBars(bars) {
 function parseEastmoneyLines(response, code) {
   if (response?.data?.code !== code || !Array.isArray(response.data.klines)) return [];
   return cleanBars(response.data.klines.filter(row => typeof row === 'string').map(row => {
-    const [date, open, close, high, low, vol, amount, , pct, , turn] = row.split(',');
-    return {date, open:n(open), close:n(close), high:n(high), low:n(low), vol:n(vol), amount:n(amount), pct:n(pct), turn:n(turn)};
+    const [date, open, close, high, low, vol, amount, , pct, change, turn] = row.split(',');
+    return {date, open:n(open), close:n(close), high:n(high), low:n(low), vol:n(vol), amount:n(amount), pct:n(pct), turn:n(turn), previousClose:n(change)===null?null:n(close)-n(change)};
   }));
 }
 
