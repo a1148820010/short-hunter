@@ -250,7 +250,7 @@ window.waveAddHolding=function(){
 };
 window.waveRemoveHolding=function(i){const a=holdings();if(!a[i]||!confirm("移除此持仓记录？不会执行卖出。"))return;a.splice(i,1);saveLedgerPair(a,journal());showHoldings(a);};
 let holdingsBusy=false;
-window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;const a=holdings(),q={};try{for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}finally{holdingsBusy=false;}};
+window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;try{const a=holdings(),q={};for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}catch(e){$("holdStatus").textContent="刷新失败："+e.message;}finally{holdingsBusy=false;}};
 
 function showJournal(){const a=journal();$("journalList").innerHTML=a.length?a.slice().reverse().map(t=>'<div class="waveStock"><b>'+esc(t.code)+' '+(t.side==="buy"?"买入":"卖出")+'</b> '+t.qty+'股 × '+fmt(t.price)+'<div class="waveHint">'+esc(t.date)+'；费用 '+fmt(t.fee)+'元；'+esc(t.note)+'</div></div>').join(""):"暂无交易流水";}
 function applyTradeToHoldings(a,t){
@@ -349,5 +349,5 @@ window.waveToggleRiskMonitor=function(){
  const tick=()=>{if(document.hidden||!riskSession()){$("riskMonitorStatus").textContent="等待前台及A股常规交易时段";return;}if(alertBusy)return;$("riskMonitorStatus").textContent="前台监控："+new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai"});waveRiskScan();};
  riskTimer=setInterval(tick,120000);$("riskMonitorBtn").textContent="停止前台监控";tick();
 };
-renderHistory();showHoldings(holdings());showJournal();waveJournalStats();showRiskHistory(riskHistory());
+renderHistory();try{showHoldings(holdings());showJournal();waveJournalStats();}catch(e){$("holdStatus").textContent="账本读取失败："+e.message;$("journalStatus").textContent="请使用有效备份恢复账本。";}showRiskHistory(riskHistory());
 })();
