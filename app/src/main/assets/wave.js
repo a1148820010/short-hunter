@@ -226,5 +226,20 @@ window.wavePositionSize=function(){
  const qty=Math.floor(Math.min(capital*risk/100/loss,capital*cap/100/buyCost)/100)*100;
  $("posResult").textContent="计划买入 "+qty+" 股；预计占用 "+fmt(qty*buyCost)+" 元；仓位 "+fmt(qty*buyCost/capital*100)+"%；计划止损损失 "+fmt(qty*loss)+" 元（"+fmt(qty*loss/capital*100)+"%）。实际跳空、跌停及最低佣金可能扩大损失。";
 };
-renderHistory();
+const holdingsKey="shortHunterHoldingsV1";
+function holdings(){try{const a=JSON.parse(localStorage.getItem(holdingsKey)||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
+function showHoldings(a,quotes={}){
+ $("holdList").innerHTML=a.length?a.map((h,i)=>{const q=quotes[h.code],ok=q&&q.quality?.valid,p=ok?q.price:null;return '<div class="waveStock"><b>'+esc(h.code)+'</b> · '+h.qty+'股 · 成本 '+fmt(h.cost)+'<div class="waveHint">'+(ok?'东方财富 '+fmt(p)+'；浮盈亏 '+fmt((p-h.cost)*h.qty)+'元；'+fmt((p/h.cost-1)*100)+'%；'+(q.quality.dual?'腾讯交叉校验':'单源报价'):'未取得有效行情')+'</div><button class="waveBtn secondary" onclick="waveRemoveHolding('+i+')">移除记录</button></div>';}).join(""):"暂无持仓记录";
+}
+window.waveAddHolding=function(){
+ const code=$("holdCode").value.trim(),qty=Number($("holdQty").value),cost=Number($("holdCost").value);
+ if(!/^(00|30|60|68)\d{4}$/.test(code)||!Number.isSafeInteger(qty)||qty<=0||!Number.isFinite(cost)||cost<=0){$("holdStatus").textContent="请输入沪深股票代码、正整数股数和有效成本。";return;}
+ const a=holdings();if(a.some(h=>h.code===code)){$("holdStatus").textContent="该股票已存在，请先移除旧记录再录入更新后的持仓。";return;}
+ if(a.length>=30){$("holdStatus").textContent="最多30只持仓";return;}
+ a.push({code,qty,cost});try{localStorage.setItem(holdingsKey,JSON.stringify(a));showHoldings(a);$("holdStatus").textContent="已保存至本机";}catch(e){$("holdStatus").textContent="保存失败";}
+};
+window.waveRemoveHolding=function(i){const a=holdings();if(!a[i]||!confirm("移除此持仓记录？不会执行卖出。"))return;a.splice(i,1);localStorage.setItem(holdingsKey,JSON.stringify(a));showHoldings(a);};
+let holdingsBusy=false;
+window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;const a=holdings(),q={};try{for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await window.analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}finally{holdingsBusy=false;}};
+renderHistory();showHoldings(holdings());
 })();
