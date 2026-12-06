@@ -10,8 +10,8 @@ android {
         applicationId 'com.shorthunter.app'
         minSdk 24
         targetSdk 35
-        versionCode 9
-        versionName '5.2.1'
+        versionCode 10
+        versionName '5.2.2'
         testInstrumentationRunner 'com.shorthunter.app.ReleaseSmoke'
     }
 

@@ -95,7 +95,7 @@ function installQuotes(context, east, tencent) {
     };
     nativeGet=async url=>{
       if(url.includes('qt.gtimg.cn')){
-        const cells=Array(45).fill('');
+        const cells=Array(84).fill('');
         for(const [index,value] of Object.entries(tencentFixture))cells[index]=value;
         return 'v_sz000001="'+cells.join('~')+'";';
       }
@@ -109,7 +109,7 @@ function installQuotes(context, east, tencent) {
     };
   `,context);
 }
-const tencent={1:'平安银行',2:'000001',3:'12.90',6:'30',30:'20261204100000',32:'0.74',35:'12.90/30/38700',37:'4.1'};
+const tencent={1:'平安银行',2:'000001',3:'12.90',6:'30',30:'20261204100000',32:'0.74',35:'12.90/30/38700',37:'99',38:'4.1'};
 
 test('Tencent fallback keeps holdings and research available without claiming Eastmoney coverage', async () => {
   const context=load();
@@ -148,4 +148,43 @@ test('a stale Tencent fallback is never treated as a current holding price', asy
   const context=load();
   installQuotes(context,null,{...tencent,30:'20261204093000'});
   await assert.rejects(vm.runInContext("analyze('000001',{quoteOnly:true})",context),/报价/);
+});
+
+test('live Tencent wire ordering distinguishes turnover from amount in ten-thousand yuan', async () => {
+  const context=load();
+  installQuotes(context,null,{...tencent,37:'184995',38:'0.79',45:'2365.58'});
+  const quote=await vm.runInContext("tencentQuote('000001')",context);
+  assert.equal(quote.turn,0.79);
+  assert.equal(quote.cap,236558000000);
+});
+
+test('market fallback batches report codes and keeps other batches after one quote request fails', async () => {
+  const context=load();
+  vm.runInContext(`
+    let requested=[];
+    const values=Array.from({length:161},(_,i)=>String(i+1).padStart(6,'0'));
+    getJson=async url=>{
+      if(!url.includes('RPT_LICO_FN_CPD'))throw Error('Unexpected endpoint');
+      return {result:{pages:1,data:values.map(SECURITY_CODE=>({SECURITY_CODE}))}};
+    };
+    nativeGet=async url=>{
+      const symbols=url.split('q=')[1].split(',');
+      requested.push(symbols.length);
+      if(symbols.includes('sz000081'))throw Error('Simulated second batch failure');
+      return symbols.map(symbol=>{
+        const a=Array(51).fill('');
+        a[1]=symbol;a[2]=symbol.slice(2);a[3]='12.19';a[6]='1533255';
+        a[30]=shDate(new Date()).replace(/-/g,'')+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Shanghai',hourCycle:'h23'}).replace(/:/g,'');
+        a[32]='0.74';a[35]='12.19/1533255/1849946977';a[37]='184995';a[38]='3.5';a[45]='180';
+        return 'v_'+symbol+'="'+a.join('~')+'";';
+      }).join('\\n');
+    };
+  `,context);
+  const result=await vm.runInContext('reportPoolQuotes(true,()=>{},()=>false)',context);
+  assert.equal(result.poolSize,161);
+  assert.equal(result.rows.length,81);
+  assert.equal(result.failedBatches,1);
+  assert.equal(result.rows[0].f8,3.5);
+  assert.equal(result.rows.at(-1).f12,'000161');
+  assert.deepEqual(Array.from(vm.runInContext('requested',context)),[80,80,1]);
 });

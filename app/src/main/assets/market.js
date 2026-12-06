@@ -38,19 +38,86 @@ async function loadHistory({code, secid}, count, adjusted = true) {
   return {lines, source:'腾讯'};
 }
 
+function parseTencentQuote(text, code) {
+  const parts = text.split('~');
+  const stamp = parts[30]?.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
+  if (!stamp || parts[2] !== code || !(n(parts[3]) > 0)) return null;
+  const [, y, m, d, h, min, seconds] = stamp;
+  const time = new Date(y+'-'+m+'-'+d+'T'+h+':'+min+':'+seconds+'+08:00');
+  if (!Number.isFinite(time.getTime())) return null;
+  const packed = parts[35]?.split('/');
+  const capInHundredMillions = n(parts[45]);
+  return {price:n(parts[3]), time, name:parts[1]?.trim(), volume:n(parts[6]),
+    pct:n(parts[32]), turn:n(parts[38]), amount:packed?.length===3 ? n(packed[2]) : null,
+    cap:capInHundredMillions===null ? null : Math.round(capInHundredMillions*1e8)};
+}
+
 async function tencentQuote(code) {
   try {
-    const text = await nativeGet('https://qt.gtimg.cn/q=' + txCode(code));
-    const parts = text.split('~');
-    const stamp = parts[30]?.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
-    if (!stamp || parts[2] !== code || !(n(parts[3]) > 0)) return null;
-    const [, y, m, d, h, min, s] = stamp;
-    const time = new Date(y+'-'+m+'-'+d+'T'+h+':'+min+':'+s+'+08:00');
-    if (!Number.isFinite(time.getTime())) return null;
-    const packed = parts[35]?.split('/');
-    return {price:n(parts[3]), time, name:parts[1]?.trim(), volume:n(parts[6]),
-      pct:n(parts[32]), turn:n(parts[37]), amount:packed?.length===3 ? n(packed[2]) : null};
+    return parseTencentQuote(await nativeGet('https://qt.gtimg.cn/q=' + txCode(code)),code);
   } catch (e) { return null; }
+}
+
+function reportPoolPeriod(now = new Date()) {
+  const date=shDate(now), y=Number(date.slice(0,4)), md=date.slice(5);
+  if (md>='10-31') return y+'-09-30';
+  if (md>='08-31') return y+'-06-30';
+  if (md>='04-30') return y+'-03-31';
+  return (y-1)+'-09-30';
+}
+
+async function reportPoolQuotes(mainOnly, progress, stopped) {
+  const reportDate=reportPoolPeriod(), pool=new Set();
+  let pages=1, reportError=null, failedBatches=0, checked=0, quoted=0;
+  for (let page=1;page<=pages&&!stopped();page++) {
+    progress('东方财富财报股票池 · 第 '+page+' 页');
+    try {
+      const url='https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_LICO_FN_CPD'
+        +'&columns=SECURITY_CODE&sortColumns=SECURITY_CODE&sortTypes=1&pageSize=500&pageNumber='+page
+        +'&filter='+encodeURIComponent("(REPORTDATE='"+reportDate+"')");
+      const result=(await getJson(url))?.result;
+      const pageCount=n(result?.pages);
+      if(!Array.isArray(result?.data)||!result.data.length||!Number.isInteger(pageCount)||pageCount<1||pageCount>30)
+        throw Error('未取得有效财报股票池');
+      pages=pageCount;
+      for(const row of result.data){
+        const code=row?.SECURITY_CODE;
+        if(typeof code==='string'&&supportedStock(code)&&(!mainOnly||/^(00|60)/.test(code)))pool.add(code);
+      }
+    }catch(e){reportError='第 '+page+' 页：'+e.message;break;}
+  }
+  const codes=[...pool], batches=[];
+  for(let i=0;i<codes.length;i+=80)batches.push(codes.slice(i,i+80));
+  const results=[];
+  let next=0, consecutiveFailures=0;
+  async function scanBatch(){
+    while(next<batches.length&&!stopped()&&consecutiveFailures<4){
+      const index=next++,batch=batches[index];
+      try {
+        const text=await nativeGet('https://qt.gtimg.cn/q='+batch.map(txCode).join(','));
+        const replies=new Map();
+        for(const line of text.split(/[;\r\n]+/)){
+          const match=line.trim().match(/^v_((?:sh|sz)\d{6})="([^"]*)"/);
+          if(match)replies.set(match[1],match[2]);
+        }
+        if(!replies.size)throw Error('腾讯批量报价无有效格式');
+        const now=new Date(),open=marketInfo(now).open;
+        results[index]=batch.flatMap(code=>{
+          const payload=replies.get(txCode(code));
+          const q=payload&&parseTencentQuote(payload,code);
+          if(!q||!quoteQuality(q.price,null,q.time,now,open).valid||!q.name||
+              [q.pct,q.amount,q.turn,q.cap].some(v=>v===null))return [];
+          return [{f12:code,f14:q.name,f2:q.price,f3:q.pct,f6:q.amount,f8:q.turn,f20:q.cap}];
+        });
+        quoted+=results[index].length;
+        consecutiveFailures=0;
+      }catch(e){failedBatches++;consecutiveFailures++;}
+      checked+=batch.length;
+      progress('腾讯批量报价 · 已检查 '+checked+'/'+codes.length+' 只 · 有效 '+quoted+' 只');
+    }
+  }
+  await Promise.all([scanBatch(),scanBatch()]);
+  return {rows:results.flat(),poolSize:codes.length,checked,failedBatches,reportDate,reportError};
 }
 
 function quoteQuality(primary, secondary, quoteTime, now = new Date(), open = marketInfo(now).open) {

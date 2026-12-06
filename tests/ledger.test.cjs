@@ -110,3 +110,34 @@ test('legacy backup restores both arrays to the canonical ledger', () => {
   window.waveRestoreLedger();
   assert.equal(storage.get(ledgerKey),seed);
 });
+
+test('market list failure continues with the priced report pool and fills the candidate box', async () => {
+  const {window,element,context}=setup();
+  element('marketCapMax').value='200';
+  element('marketAmountMin').value='1';
+  context.n=value=>value==null||value===''?null:Number(value);
+  context.getJson=async()=>{throw Error('connection closed');};
+  context.reportPoolQuotes=async()=>({rows:[
+    {f12:'000001',f14:'样本',f2:10,f3:1,f6:2e8,f8:3,f20:1e10}
+  ],reportDate:'2026-09-30',poolSize:2,checked:2,failedBatches:0,reportError:null});
+  await window.waveMarketScan();
+  assert.equal(element('waveStocks').value,'000001');
+  assert.match(element('marketScanStatus').textContent,/腾讯有效报价 1 只/);
+  assert.equal(element('marketScanBtn').disabled,false);
+});
+
+test('stopping market scan keeps retrieved candidates and releases the scan lock', async () => {
+  const {window,element,context}=setup();
+  element('marketCapMax').value='200';
+  element('marketAmountMin').value='1';
+  context.n=value=>value==null||value===''?null:Number(value);
+  let reply;
+  context.getJson=()=>new Promise(resolve=>{reply=resolve;});
+  const scan=window.waveMarketScan();
+  window.waveStopMarketScan();
+  reply({data:{total:2,diff:[{f12:'000001',f14:'样本',f2:10,f3:1,f6:2e8,f8:3,f20:1e10}]}});
+  await scan;
+  assert.equal(element('waveStocks').value,'000001');
+  assert.match(element('marketScanStatus').textContent,/已停止/);
+  assert.equal(element('marketScanBtn').disabled,false);
+});
