@@ -31,6 +31,15 @@ window.waveProviderChanged=function(){
  if(p==="anthropic"){$("waveEndpoint").value="https://api.anthropic.com/v1/messages";$("waveModel").value="claude-sonnet-4-20250514";}
  if(p==="compatible"){$("waveEndpoint").value="";$("waveModel").value="";}
 };
+async function fundamentals(code){
+ if(!/^\d{6}$/.test(code))return {status:"股票代码无效"};
+ const url="https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_LICO_FN_CPD&columns=ALL&pageNumber=1&pageSize=1&sortColumns=REPORTDATE&sortTypes=-1&filter="+encodeURIComponent('(SECURITY_CODE="'+code+'")');
+ try{
+  const j=await getJson(url),d=j?.result?.data?.[0];
+  if(!d||String(d.SECURITY_CODE)!==code||!d.REPORTDATE)throw new Error("无匹配财报");
+  return {status:"接口返回，口径待核验",source:"东方财富业绩报表",reportDate:d.REPORTDATE,noticeDate:d.NOTICE_DATE||null,revenue:n(d.TOTAL_OPERATE_INCOME),netProfit:n(d.PARENT_NETPROFIT),roe:n(d.WEIGHTAVG_ROE),revenueYoY:n(d.YSTZ),profitYoY:n(d.SJLTZ),cashFlowPerShare:n(d.MGJYXJJE),industry:d.PUBLISHNAME||null};
+ }catch(e){return {status:"财报读取失败",error:String(e.message||e),source:"东方财富业绩报表"};}
+}
 window.waveScan=async function(){
  const list=$("waveStocks").value.split(/[\n,，]/).map(x=>x.trim()).filter(Boolean).slice(0,30);
  if(!list.length){$("waveStatus").textContent="请先输入候选股票";return;}
@@ -38,6 +47,7 @@ window.waveScan=async function(){
  for(const q of list){
   try{
    const s=await window.analyze(q),ks=s.lines;
+   s.fundamentals=await fundamentals(s.code);
    const ma20=ks.slice(-20).reduce((a,b)=>a+b.close,0)/Math.min(20,ks.length);
    const ma60=ks.slice(-60).reduce((a,b)=>a+b.close,0)/Math.min(60,ks.length);
    const mom20=ks.length>20?(s.price/ks[ks.length-21].close-1)*100:null;
@@ -56,7 +66,7 @@ window.waveScan=async function(){
    '<span class="wavePill">现价 '+fmt(s.price)+'</span><span class="wavePill">MA20 '+fmt(s.ma20)+'</span><span class="wavePill">MA60 '+fmt(s.ma60)+'</span>'+
    '<span class="wavePill">20日 '+fmt(s.mom20)+'%</span><span class="wavePill">60日 '+fmt(s.mom60)+'%</span><span class="wavePill">换手 '+fmt(s.turn)+'%</span>'+
    '<span class="wavePill">市值 '+fmt(s.totalCap==null?null:s.totalCap/1e8)+'亿</span><span class="wavePill">动态PE '+fmt(s.valuation?.peDynamic)+'</span><span class="wavePill">PB '+fmt(s.valuation?.pb)+'</span><span class="wavePill">TTM PE '+fmt(s.valuation?.peTTM)+'</span>'+ 
-   '<span class="wavePill">'+(s.complete?"报价有效":"报价需核验")+'</span><div class="waveHint">技术结构 '+s.technical+'/40；资金/流动性 '+s.flow+'/20。行业、基本面和估值尚未计分。</div></div>';
+   '<span class="wavePill">'+(s.complete?"报价有效":"报价需核验")+'</span><div class="waveHint">技术结构 '+s.technical+'/40；资金/流动性 '+s.flow+'/20。行业、基本面和估值尚未计分。</div><div class="waveHint">财报：'+esc(s.fundamentals?.status)+' · '+esc(s.fundamentals?.reportDate||'报告期未知')+'；行业 '+esc(s.fundamentals?.industry||'--')+'；营收 '+fmt(s.fundamentals?.revenue==null?null:s.fundamentals.revenue/1e8)+'亿；归母净利润 '+fmt(s.fundamentals?.netProfit==null?null:s.fundamentals.netProfit/1e8)+'亿；ROE '+fmt(s.fundamentals?.roe)+'%；营收同比 '+fmt(s.fundamentals?.revenueYoY)+'%；利润同比 '+fmt(s.fundamentals?.profitYoY)+'%</div></div>';
  }).join("");
  promptText=buildPrompt();$("waveReport").textContent="行情快照已生成。点击“生成研究报告”进入所选AI模式。";
 };
@@ -64,7 +74,7 @@ function fmt(v){return v==null||!Number.isFinite(Number(v))?"--":Number(v).toFix
 function buildPrompt(){
  const snap=rows.filter(x=>!x.error).map(s=>({
   name:s.name,code:s.code,quote_time:s.quoteTime?s.quoteTime.toISOString():null,price:s.price,change_pct:s.pct,turnover_pct:s.turn,
-  amount:s.amount,total_market_cap:s.totalCap,valuation:s.valuation||null,main_net_inflow:s.main,ma5:s.ma5,ma10:s.ma10,ma20:s.ma20,ma60:s.ma60,
+  amount:s.amount,total_market_cap:s.totalCap,valuation:s.valuation||null,fundamentals:s.fundamentals||null,main_net_inflow:s.main,ma5:s.ma5,ma10:s.ma10,ma20:s.ma20,ma60:s.ma60,
   momentum_20d_pct:s.mom20,momentum_60d_pct:s.mom60,technical_score_40:s.technical,flow_liquidity_score_20:s.flow,
   quote_valid:s.complete,quote_age_seconds:s.quality?s.quality.age:null,dual_source_diff_pct:s.quality?s.quality.diff:null
  }));
