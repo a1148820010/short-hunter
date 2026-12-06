@@ -55,6 +55,7 @@ window.waveScan=async function(){
   return '<div class="waveStock"><div class="waveStockTop"><span>'+esc(s.name)+' <small>'+esc(s.code)+'</small></span><span class="waveScore">'+s.marketScore+'/60</span></div>'+
    '<span class="wavePill">现价 '+fmt(s.price)+'</span><span class="wavePill">MA20 '+fmt(s.ma20)+'</span><span class="wavePill">MA60 '+fmt(s.ma60)+'</span>'+
    '<span class="wavePill">20日 '+fmt(s.mom20)+'%</span><span class="wavePill">60日 '+fmt(s.mom60)+'%</span><span class="wavePill">换手 '+fmt(s.turn)+'%</span>'+
+   '<span class="wavePill">市值 '+fmt(s.totalCap==null?null:s.totalCap/1e8)+'亿</span><span class="wavePill">动态PE '+fmt(s.valuation?.peDynamic)+'</span><span class="wavePill">PB '+fmt(s.valuation?.pb)+'</span><span class="wavePill">TTM PE '+fmt(s.valuation?.peTTM)+'</span>'+ 
    '<span class="wavePill">'+(s.complete?"报价有效":"报价需核验")+'</span><div class="waveHint">技术结构 '+s.technical+'/40；资金/流动性 '+s.flow+'/20。行业、基本面和估值尚未计分。</div></div>';
  }).join("");
  promptText=buildPrompt();$("waveReport").textContent="行情快照已生成。点击“生成研究报告”进入所选AI模式。";
@@ -63,7 +64,7 @@ function fmt(v){return v==null||!Number.isFinite(Number(v))?"--":Number(v).toFix
 function buildPrompt(){
  const snap=rows.filter(x=>!x.error).map(s=>({
   name:s.name,code:s.code,quote_time:s.quoteTime?s.quoteTime.toISOString():null,price:s.price,change_pct:s.pct,turnover_pct:s.turn,
-  amount:s.amount,main_net_inflow:s.main,ma5:s.ma5,ma10:s.ma10,ma20:s.ma20,ma60:s.ma60,
+  amount:s.amount,total_market_cap:s.totalCap,valuation:s.valuation||null,main_net_inflow:s.main,ma5:s.ma5,ma10:s.ma10,ma20:s.ma20,ma60:s.ma60,
   momentum_20d_pct:s.mom20,momentum_60d_pct:s.mom60,technical_score_40:s.technical,flow_liquidity_score_20:s.flow,
   quote_valid:s.complete,quote_age_seconds:s.quality?s.quality.age:null,dual_source_diff_pct:s.quality?s.quality.diff:null
  }));
