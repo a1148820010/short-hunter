@@ -272,6 +272,24 @@ window.waveRestoreLedger=function(){
  showHoldings(holdings());showJournal();waveJournalStats();$("journalStatus").textContent="恢复完成";
  }catch(e){$("journalStatus").textContent="恢复失败："+e.message;}
 };
+const riskHistoryKey="shortHunterRiskHistoryV1";
+function riskHistory(){try{const a=JSON.parse(localStorage.getItem(riskHistoryKey)||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
+function recordRiskEvents(out,now=Date.now()){
+ const old=riskHistory(),fresh=[];
+ for(const x of out){
+ if(!x.source)continue;
+ for(const tag of x.tags){
+ if(!/^(风险|持仓风险|短线观察|波段观察)：/.test(tag))continue;
+ const key=x.name+"|"+tag;
+ if([...fresh,...old].some(e=>e.key===key&&now-e.time<1800000))continue;
+ fresh.push({key,name:x.name,tag,time:now});
+ }
+ }
+ const all=[...fresh,...old].slice(0,200);
+ localStorage.setItem(riskHistoryKey,JSON.stringify(all));
+ return {fresh,all};
+}
+function showRiskHistory(a){$("riskHistory").innerHTML=a.length?a.map(e=>'<div class="waveHint">'+esc(new Date(e.time).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"}))+' · '+esc(e.name)+' · '+esc(e.tag)+'</div>').join(""):"暂无预警历史";}
 let alertBusy=false;
 window.waveRiskScan=async function(){
  if(alertBusy)return;alertBusy=true;
@@ -294,6 +312,7 @@ window.waveRiskScan=async function(){
  }catch(e){out.push({name:c,tags:["行情读取失败："+e.message]});}
  }
  $("riskList").innerHTML=out.map(x=>'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.source||"无有效报价")+'</div>'+x.tags.map(t=>'<div class="waveHint">'+esc(t)+'</div>').join("")+'</div>').join("");
+ try{const events=recordRiskEvents(out);showRiskHistory(events.all);$("riskNew").textContent="本次新增 "+events.fresh.length+" 条信号；相同信号30分钟内不重复记录。";}catch(e){$("riskNew").textContent="预警历史保存失败";}
  $("riskStatus").textContent=codes.length?"扫描完成 "+codes.length+"只；规则信号非涨跌预测。":"请先录入持仓、自选或研究候选";
  }finally{alertBusy=false;}
 };
@@ -304,5 +323,5 @@ window.waveToggleRiskMonitor=function(){
  const tick=()=>{if(document.hidden||!riskSession()){$("riskMonitorStatus").textContent="等待前台及A股常规交易时段";return;}if(alertBusy)return;$("riskMonitorStatus").textContent="前台监控："+new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai"});waveRiskScan();};
  riskTimer=setInterval(tick,120000);$("riskMonitorBtn").textContent="停止前台监控";tick();
 };
-renderHistory();showHoldings(holdings());showJournal();waveJournalStats();
+renderHistory();showHoldings(holdings());showJournal();waveJournalStats();showRiskHistory(riskHistory());
 })();
