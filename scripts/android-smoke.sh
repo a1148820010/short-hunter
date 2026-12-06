@@ -24,5 +24,21 @@ if [[ "$focused" != true ]]; then
   adb logcat -d -s AndroidRuntime | tee -a emulator-smoke.txt
   exit 1
 fi
-sleep 2
+# Window focus may arrive while WebView is still painting the page.
+ready=false
+for attempt in {1..6}; do
+  if adb shell uiautomator dump /sdcard/shorthunter-smoke.xml >/dev/null 2>&1; then
+    tree="$(adb shell cat /sdcard/shorthunter-smoke.xml)"
+    if grep -Fq 'text="开始扫描"' <<< "$tree"; then
+      printf '%s\n' 'PASS: cold-start WebView home controls visible.' | tee -a emulator-smoke.txt
+      ready=true
+      break
+    fi
+  fi
+  sleep 2
+done
 adb exec-out screencap -p > android-home.png
+if [[ "$ready" != true ]]; then
+  adb logcat -d -s AndroidRuntime chromium | tee -a emulator-smoke.txt
+  exit 1
+fi
