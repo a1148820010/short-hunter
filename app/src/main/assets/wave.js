@@ -118,7 +118,7 @@ window.waveScan=async function(){
    '<span class="wavePill">现价 '+fmt(s.price)+'</span><span class="wavePill">MA20 '+fmt(s.ma20)+'</span><span class="wavePill">MA60 '+fmt(s.ma60)+'</span>'+
    '<span class="wavePill">20日 '+fmt(s.mom20)+'%</span><span class="wavePill">60日 '+fmt(s.mom60)+'%</span><span class="wavePill">换手 '+fmt(s.turn)+'%</span>'+
    '<span class="wavePill">市值 '+fmt(s.totalCap==null?null:s.totalCap/1e8)+'亿</span><span class="wavePill">动态PE '+fmt(s.valuation?.peDynamic)+'</span><span class="wavePill">PB '+fmt(s.valuation?.pb)+'</span><span class="wavePill">TTM PE '+fmt(s.valuation?.peTTM)+'</span>'+ 
-   '<span class="wavePill">'+(s.complete?"报价有效":"报价需核验")+'</span><div class="waveHint">技术结构 '+s.technical+'/40；资金/流动性 '+s.flow+'/20。行业、基本面和估值尚未计分。</div><div class="waveHint">财报：'+esc(s.fundamentals?.status)+' · '+esc(s.fundamentals?.reportDate||'报告期未知')+'；行业 '+esc(s.fundamentals?.industry||'--')+'；营收 '+fmt(s.fundamentals?.revenue==null?null:s.fundamentals.revenue/1e8)+'亿；归母净利润 '+fmt(s.fundamentals?.netProfit==null?null:s.fundamentals.netProfit/1e8)+'亿；ROE '+fmt(s.fundamentals?.roe)+'%；营收同比 '+fmt(s.fundamentals?.revenueYoY)+'%；利润同比 '+fmt(s.fundamentals?.profitYoY)+'%</div><details><summary>近期公告与风险线索</summary><div class="waveHint">'+esc(s.announcements?.status)+'；关键词仅供筛查，不代表利空结论。</div>'+ (s.announcements?.items||[]).map(a=>'<div class="waveHint">'+(a.risk?'⚠ ':'')+esc(a.date||'日期未知')+' '+esc(a.title)+'</div>').join('')+'</details></div>';
+   '<span class="wavePill">报价 '+esc(s.source)+' · 日K '+esc(s.historySource)+'</span><span class="wavePill">'+(s.complete?"报价有效":"报价需核验")+'</span><div class="waveHint">技术结构 '+s.technical+'/40；资金/流动性 '+s.flow+'/20。行业、基本面和估值尚未计分。</div><div class="waveHint">财报：'+esc(s.fundamentals?.status)+' · '+esc(s.fundamentals?.reportDate||'报告期未知')+'；行业 '+esc(s.fundamentals?.industry||'--')+'；营收 '+fmt(s.fundamentals?.revenue==null?null:s.fundamentals.revenue/1e8)+'亿；归母净利润 '+fmt(s.fundamentals?.netProfit==null?null:s.fundamentals.netProfit/1e8)+'亿；ROE '+fmt(s.fundamentals?.roe)+'%；营收同比 '+fmt(s.fundamentals?.revenueYoY)+'%；利润同比 '+fmt(s.fundamentals?.profitYoY)+'%</div><details><summary>近期公告与风险线索</summary><div class="waveHint">'+esc(s.announcements?.status)+'；关键词仅供筛查，不代表利空结论。</div>'+ (s.announcements?.items||[]).map(a=>'<div class="waveHint">'+(a.risk?'⚠ ':'')+esc(a.date||'日期未知')+' '+esc(a.title)+'</div>').join('')+'</details></div>';
  }).join("");
  promptText=buildPrompt();$("waveReport").textContent="行情快照已生成。点击“生成研究报告”进入所选AI模式。";
  }catch(e){$("waveStatus").textContent="扫描失败："+e.message;}finally{waveBusy=false;}
@@ -126,7 +126,7 @@ window.waveScan=async function(){
 function fmt(v){return v==null||!Number.isFinite(Number(v))?"--":Number(v).toFixed(2);}
 function buildPrompt(){
  const snap=rows.filter(x=>!x.error).map(s=>({
-  name:s.name,code:s.code,quote_time:s.quoteTime?s.quoteTime.toISOString():null,price:s.price,change_pct:s.pct,turnover_pct:s.turn,
+  name:s.name,code:s.code,quote_time:s.quoteTime?s.quoteTime.toISOString():null,quote_source:s.source,history_source:s.historySource,price:s.price,change_pct:s.pct,turnover_pct:s.turn,
   amount:s.amount,total_market_cap:s.totalCap,valuation:s.valuation||null,fundamentals:s.fundamentals||null,announcements:s.announcements||null,main_net_inflow:s.main,ma5:s.ma5,ma10:s.ma10,ma20:s.ma20,ma60:s.ma60,
   momentum_20d_pct:s.mom20,momentum_60d_pct:s.mom60,technical_score_40:s.technical,flow_liquidity_score_20:s.flow,
   quote_valid:s.complete,quote_age_seconds:s.quality?s.quality.age:null,dual_source_diff_pct:s.quality?s.quality.diff:null
@@ -265,7 +265,7 @@ function saveLedgerPair(h,j){
 }
 
 function showHoldings(a,quotes={}){
- $("holdList").innerHTML=a.length?a.map((h,i)=>{const q=quotes[h.code],ok=q&&q.quality?.valid,p=ok?q.price:null;return '<div class="waveStock"><b>'+esc(h.code)+'</b> · '+h.qty+'股 · 成本 '+fmt(h.cost)+'<div class="waveHint">'+(ok?'东方财富 '+fmt(p)+'；浮盈亏 '+fmt((p-h.cost)*h.qty)+'元；'+fmt((p/h.cost-1)*100)+'%；'+(q.quality.dual?'腾讯交叉校验':'单源报价'):'未取得有效行情')+'</div><button class="waveBtn secondary" onclick="waveRemoveHolding('+i+')">移除记录</button></div>';}).join(""):"暂无持仓记录";
+ $("holdList").innerHTML=a.length?a.map((h,i)=>{const q=quotes[h.code],ok=q&&q.quality?.valid,p=ok?q.price:null;return '<div class="waveStock"><b>'+esc(h.code)+'</b> · '+h.qty+'股 · 成本 '+fmt(h.cost)+'<div class="waveHint">'+(ok?esc(q.source)+' '+fmt(p)+'；浮盈亏 '+fmt((p-h.cost)*h.qty)+'元；'+fmt((p/h.cost-1)*100)+'%；'+(q.quality.dual?'腾讯交叉校验':'单源报价'):'未取得有效行情')+'</div><button class="waveBtn secondary" onclick="waveRemoveHolding('+i+')">移除记录</button></div>';}).join(""):"暂无持仓记录";
 }
 window.waveAddHolding=function(){
  const code=$("holdCode").value.trim(),qty=Number($("holdQty").value),cost=Number($("holdCost").value);
@@ -392,7 +392,7 @@ window.waveRiskScan=async function(){
  if(q.pct!=null&&q.pct<=-5)tags.push("风险：当日跌幅达到5%");
  if(q.rST||q.rA)tags.push("风险：ST或急跌结构");
  const threshold=riskThreshold();const h=holdings().find(h=>h.code===c);if(h&&q.price<=h.cost*(1-threshold/100))tags.push("持仓风险：较录入成本下跌至少"+threshold+"%");
- out.push({code:c,name:q.name+" "+c,tags:tags.length?tags:["暂无规则触发"],source:q.quality.dual?"双源校验":"东方财富单源"});
+ out.push({code:c,name:q.name+" "+c,tags:tags.length?tags:["暂无规则触发"],source:q.quality.dual?"双源校验":(q.source||"东方财富")+"单源"});
  }catch(e){out.push({name:c,tags:["行情读取失败："+e.message]});}
  }
  $("riskList").innerHTML=out.map(x=>'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.source||"无有效报价")+'</div>'+x.tags.map(t=>'<div class="waveHint">'+esc(t)+'</div>').join("")+'</div>').join("");

@@ -82,3 +82,70 @@ test('Tencent daily bars are used when Eastmoney K-line connection fails', async
   assert.equal(result.lines[1].close,1513);
   assert.equal(result.lines[1].vol,57515);
 });
+
+function installQuotes(context, east, tencent) {
+  context.eastFixture=east;
+  context.tencentFixture=tencent;
+  vm.runInContext(`
+    const fixtureNow = new Date('2026-12-04T10:00:30+08:00');
+    const OriginalDate = Date;
+    globalThis.Date = class extends OriginalDate {
+      constructor(...args){super(...(args.length ? args : [fixtureNow.getTime()]));}
+      static now(){return fixtureNow.getTime();}
+    };
+    nativeGet=async url=>{
+      if(url.includes('qt.gtimg.cn')){
+        const cells=Array(45).fill('');
+        for(const [index,value] of Object.entries(tencentFixture))cells[index]=value;
+        return 'v_sz000001="'+cells.join('~')+'";';
+      }
+      if(url.includes('/stock/get')){
+        if(eastFixture===null)throw Error('HTTP 503');
+        return JSON.stringify({data:{f57:'000001',...eastFixture}});
+      }
+      if(url.includes('fflow')) return '{"data":{"code":"000001","klines":["2026-12-04,1000000,0,0,0,0,5"]}}';
+      return JSON.stringify({data:{code:'000001',klines:Array.from({length:12},(_,i)=>
+        '2026-11-'+String(i+1).padStart(2,'0')+',12,12.1,12.2,11.9,100,120000,0,0.74,0.09,0.79')}});
+    };
+  `,context);
+}
+const tencent={1:'平安银行',2:'000001',3:'12.90',6:'30',30:'20261204100000',32:'0.74',35:'12.90/30/38700',37:'4.1'};
+
+test('Tencent fallback keeps holdings and research available without claiming Eastmoney coverage', async () => {
+  const context=load();
+  installQuotes(context,null,tencent);
+  const quote=await vm.runInContext("analyze('000001',{quoteOnly:true})",context);
+  assert.equal(quote.price,12.9);
+  assert.equal(quote.source,'腾讯');
+  assert.equal(quote.quality.valid,true);
+  assert.equal(quote.quality.dual,false);
+  const research=await vm.runInContext("analyze('000001')",context);
+  assert.equal(research.turn,4.1);
+  assert.equal(research.amount,38700);
+  assert.equal(research.valuation.peTTM,null);
+  assert.equal(research.closeOK,false);
+});
+
+test('fresh Tencent replaces an old Eastmoney timestamp without creating a false divergence', async () => {
+  const context=load();
+  installQuotes(context,{f43:13.6,f86:Date.parse('2026-12-04T09:50:00+08:00')/1000},tencent);
+  const quote=await vm.runInContext("getStockQuote({code:'000001',secid:'0.000001'})",context);
+  assert.equal(quote.source,'腾讯');
+  assert.equal(quote.quality.valid,true);
+  assert.equal(quote.quality.dual,false);
+});
+
+test('a disagreement between fresh quotes blocks signals even when a fallback exists', async () => {
+  const context=load();
+  installQuotes(context,{f43:13.6,f86:Date.parse('2026-12-04T10:00:03+08:00')/1000},tencent);
+  const quote=await vm.runInContext("getStockQuote({code:'000001',secid:'0.000001'})",context);
+  assert.equal(quote.source,'东方财富');
+  assert.equal(quote.quality.divergent,true);
+  assert.equal(quote.quality.valid,false);
+});
+
+test('a stale Tencent fallback is never treated as a current holding price', async () => {
+  const context=load();
+  installQuotes(context,null,{...tencent,30:'20261204093000'});
+  await assert.rejects(vm.runInContext("analyze('000001',{quoteOnly:true})",context),/报价/);
+});
