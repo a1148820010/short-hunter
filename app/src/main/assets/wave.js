@@ -248,8 +248,29 @@ window.waveRecordTrade=function(){
  const code=$("tradeCode").value.trim(),side=$("tradeSide").value,qty=Number($("tradeQty").value),price=Number($("tradePrice").value),fee=Number($("tradeFee").value),date=$("tradeDate").value,note=$("tradeNote").value.trim().slice(0,300);
  if(!/^(00|30|60|68)\d{4}$/.test(code)||!["buy","sell"].includes(side)||!Number.isSafeInteger(qty)||qty<=0||!Number.isFinite(price)||price<=0||!Number.isFinite(fee)||fee<0||!/^\d{4}-\d{2}-\d{2}$/.test(date)){ $("journalStatus").textContent="请填写有效交易参数及日期";return;}
  const a=journal();if(a.length>=2000){$("journalStatus").textContent="流水已达2000条，请先备份";return;}
- a.push({code,side,qty,price,fee,date,note});try{localStorage.setItem(journalKey,JSON.stringify(a));showJournal();$("journalStatus").textContent="流水已保存；暂不自动修改持仓。";}catch(e){$("journalStatus").textContent="保存失败";}
+ a.push({code,side,qty,price,fee,date,note});try{localStorage.setItem(journalKey,JSON.stringify(a));showJournal();waveJournalStats();$("journalStatus").textContent="流水已保存；暂不自动修改持仓。";}catch(e){$("journalStatus").textContent="保存失败";}
 };
 window.waveExportLedger=function(){fallbackCopy(JSON.stringify({version:1,holdings:holdings(),journal:journal()},null,2));$("journalStatus").textContent="已尝试复制备份JSON，请确认剪贴板内容并另存。";};
-renderHistory();showHoldings(holdings());showJournal();
+window.waveJournalStats=function(){
+ const positions=new Map();let realized=0,wins=0,closed=0,unmatched=0;
+ for(const t of journal().slice().sort((a,b)=>a.date.localeCompare(b.date))){
+ let p=positions.get(t.code)||{qty:0,cost:0};
+ if(t.side==="buy"){p.cost+=t.qty*t.price+t.fee;p.qty+=t.qty;}
+ else if(t.qty<=p.qty){const allocated=p.cost*t.qty/p.qty,profit=t.qty*t.price-t.fee-allocated;realized+=profit;closed++;if(profit>0)wins++;p.cost-=allocated;p.qty-=t.qty;}
+ else{unmatched++;continue;}
+ positions.set(t.code,p);
+ }
+ $("journalStats").textContent="已实现盈亏 "+fmt(realized)+"元；匹配卖出 "+closed+"笔；胜率 "+(closed?fmt(wins/closed*100)+"%":"--")+"；未匹配卖出 "+unmatched+"笔（排除统计）。按移动加权成本计算，仅统计完整录入流水，不等同账户收益。";
+};
+window.waveRestoreLedger=function(){
+ try{
+ const d=JSON.parse($("ledgerRestore").value),code=c=>typeof c==="string"&&/^(00|30|60|68)\d{4}$/.test(c),positive=v=>typeof v==="number"&&Number.isFinite(v)&&v>0,qty=v=>Number.isSafeInteger(v)&&v>0;
+ if(d.version!==1||!Array.isArray(d.holdings)||!Array.isArray(d.journal)||d.holdings.length>30||d.journal.length>2000||new Set(d.holdings.map(h=>h.code)).size!==d.holdings.length||!d.holdings.every(h=>code(h.code)&&qty(h.qty)&&positive(h.cost))||!d.journal.every(t=>code(t.code)&&qty(t.qty)&&positive(t.price)&&typeof t.fee==="number"&&Number.isFinite(t.fee)&&t.fee>=0&&["buy","sell"].includes(t.side)&&typeof t.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)&&typeof t.note==="string"&&t.note.length<=300))throw Error("备份格式或字段无效");
+ if(!confirm("恢复将覆盖当前持仓和流水，建议先复制备份。继续？"))return;
+ const oldH=localStorage.getItem(holdingsKey),oldJ=localStorage.getItem(journalKey);
+ try{localStorage.setItem(holdingsKey,JSON.stringify(d.holdings));localStorage.setItem(journalKey,JSON.stringify(d.journal));}catch(e){for(const [k,v] of [[holdingsKey,oldH],[journalKey,oldJ]]){if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}throw e;}
+ showHoldings(holdings());showJournal();waveJournalStats();$("journalStatus").textContent="恢复完成";
+ }catch(e){$("journalStatus").textContent="恢复失败："+e.message;}
+};
+renderHistory();showHoldings(holdings());showJournal();waveJournalStats();
 })();
