@@ -64,8 +64,20 @@ public class ReleaseSmoke extends Instrumentation {
             require("true".equals(eval(web, "NativeMarket.notifyRisk('000001','holding-loss','Short Hunter smoke')"
                     + " && !NativeMarket.notifyRisk('000001','holding-loss','Short Hunter duplicate')")),
                     "Android posts one notification with a cooldown");
-            require(context.getSystemService(NotificationManager.class).getActiveNotifications().length == 1,
-                    "NotificationManager contains the emitted alert");
+            NotificationManager notifications = context.getSystemService(NotificationManager.class);
+            // Posting crosses a Binder boundary and NotificationManager publishes it asynchronously.
+            boolean delivered = false;
+            for (int attempt = 0; attempt < 50 && !delivered; attempt++) {
+                for (android.service.notification.StatusBarNotification alert : notifications.getActiveNotifications()) {
+                    if ("000001:holding-loss".equals(alert.getTag())) {
+                        delivered = "Short Hunter smoke".contentEquals(
+                                alert.getNotification().extras.getCharSequence(android.app.Notification.EXTRA_TEXT, ""));
+                        break;
+                    }
+                }
+                if (!delivered) Thread.sleep(100);
+            }
+            require(delivered, "NotificationManager contains the original alert after the duplicate was suppressed");
             require("true".equals(eval(web, "(()=>{waveToggleBackgroundRisk();return !NativeMarket.backgroundEnabled();})()")),
                     "Android cancels background checks");
             report.putString("stream", "\nPASS: WebView/version, ledger linkage, oversell, job schedule/cancel, notification/cooldown.\n");
