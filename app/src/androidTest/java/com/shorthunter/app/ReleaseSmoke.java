@@ -24,6 +24,7 @@ public class ReleaseSmoke extends Instrumentation {
     @Override public void onStart() {
         Bundle report = new Bundle();
         Activity activity = null;
+        int resultCode = Activity.RESULT_CANCELED;
         try {
             Context context = getTargetContext();
             activity = startActivitySync(new Intent(Intent.ACTION_MAIN)
@@ -81,15 +82,15 @@ public class ReleaseSmoke extends Instrumentation {
             require("true".equals(eval(web, "(()=>{waveToggleBackgroundRisk();return !NativeMarket.backgroundEnabled();})()")),
                     "Android cancels background checks");
             report.putString("stream", "\nPASS: WebView/version, ledger linkage, oversell, job schedule/cancel, notification/cooldown.\n");
-            finish(Activity.RESULT_OK, report);
+            resultCode = Activity.RESULT_OK;
         } catch (Throwable failure) {
             report.putString("stream", "\nFAIL: " + android.util.Log.getStackTraceString(failure));
-            finish(Activity.RESULT_CANCELED, report);
         } finally {
             if (activity != null) {
                 Activity launched = activity;
                 runOnMainSync(launched::finish);
             }
+            finish(resultCode, report);
         }
     }
 
