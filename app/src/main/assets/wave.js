@@ -219,5 +219,12 @@ window.waveBacktest=async function(){
  if(!agg.length)$("btSummary").innerHTML+='<div class="waveHint">当前规则未产生完整交易，不能据此判断策略有效。</div>';
 }finally{backtestBusy=false;}
 };
+window.wavePositionSize=function(){
+ const read=id=>Number($(id).value),capital=read("posCapital"),entry=read("posEntry"),stop=read("posStop"),risk=read("posRisk"),cap=read("posCap");
+ if(![capital,entry,stop,risk,cap].every(Number.isFinite)||capital<=0||entry<=0||stop<=0||stop>=entry||risk<=0||risk>100||cap<=0||cap>100){$("posResult").textContent="请输入有效资金、买入价、低于买入价的止损价及0–100%的风险/仓位比例。";return;}
+ const buyCost=entry*1.0011,exitNet=stop*.9984,loss=buyCost-exitNet;
+ const qty=Math.floor(Math.min(capital*risk/100/loss,capital*cap/100/buyCost)/100)*100;
+ $("posResult").textContent="计划买入 "+qty+" 股；预计占用 "+fmt(qty*buyCost)+" 元；仓位 "+fmt(qty*buyCost/capital*100)+"%；计划止损损失 "+fmt(qty*loss)+" 元（"+fmt(qty*loss/capital*100)+"%）。实际跳空、跌停及最低佣金可能扩大损失。";
+};
 renderHistory();
 })();
