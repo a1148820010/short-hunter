@@ -289,13 +289,20 @@ window.waveRiskScan=async function(){
  if(m20!==null&&q.price<m20)tags.push("风险：价格低于MA20");
  if(q.pct!=null&&q.pct<=-5)tags.push("风险：当日跌幅达到5%");
  if(q.rST||q.rA)tags.push("风险：ST或急跌结构");
- const h=holdings().find(h=>h.code===c);if(h&&q.price<=h.cost*.92)tags.push("持仓风险：较录入成本下跌至少8%（默认观察阈值）");
+ const threshold=Math.max(1,Math.min(30,Number($("riskStopPct").value)||8));const h=holdings().find(h=>h.code===c);if(h&&q.price<=h.cost*(1-threshold/100))tags.push("持仓风险：较录入成本下跌至少"+threshold+"%");
  out.push({name:q.name+" "+c,tags:tags.length?tags:["暂无规则触发"],source:q.quality.dual?"双源校验":"东方财富单源"});
  }catch(e){out.push({name:c,tags:["行情读取失败："+e.message]});}
  }
  $("riskList").innerHTML=out.map(x=>'<div class="waveStock"><b>'+esc(x.name)+'</b><div class="waveHint">'+esc(x.source||"无有效报价")+'</div>'+x.tags.map(t=>'<div class="waveHint">'+esc(t)+'</div>').join("")+'</div>').join("");
  $("riskStatus").textContent=codes.length?"扫描完成 "+codes.length+"只；规则信号非涨跌预测。":"请先录入持仓、自选或研究候选";
  }finally{alertBusy=false;}
+};
+let riskTimer=null;
+function riskSession(){const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Shanghai",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const v=t=>parts.find(p=>p.type===t)?.value;const m=Number(v("hour"))*60+Number(v("minute"));return !["Sat","Sun"].includes(v("weekday"))&&((m>=570&&m<690)||(m>=780&&m<900));}
+window.waveToggleRiskMonitor=function(){
+ if(riskTimer!==null){clearInterval(riskTimer);riskTimer=null;$("riskMonitorBtn").textContent="开启前台监控";$("riskMonitorStatus").textContent="已停止";return;}
+ const tick=()=>{if(document.hidden||!riskSession()){$("riskMonitorStatus").textContent="等待前台及A股常规交易时段";return;}if(alertBusy)return;$("riskMonitorStatus").textContent="前台监控："+new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai"});waveRiskScan();};
+ riskTimer=setInterval(tick,120000);$("riskMonitorBtn").textContent="停止前台监控";tick();
 };
 renderHistory();showHoldings(holdings());showJournal();waveJournalStats();
 })();
