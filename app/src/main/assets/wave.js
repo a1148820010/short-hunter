@@ -42,14 +42,14 @@ window.waveScan=async function(){
    const ma60=ks.slice(-60).reduce((a,b)=>a+b.close,0)/Math.min(60,ks.length);
    const mom20=ks.length>20?(s.price/ks[ks.length-21].close-1)*100:null;
    const mom60=ks.length>60?(s.price/ks[ks.length-61].close-1)*100:null;
-   const fresh=s.quality&&s.quality.valid;
-   const technical=(s.price>=ma20?10:0)+(s.price>=ma60?10:0)+(s.ma5>=s.ma10?5:0)+(mom20!==null&&mom20>0?5:0)+(mom60!==null&&mom60>0?5:0)+(fresh?5:0);
+   const fresh=Boolean(s.quality&&s.quality.valid&&ks.length>=60);
+   const technical=(ks.length>=20&&s.price>=ma20?10:0)+(ks.length>=60&&s.price>=ma60?10:0)+(s.ma5>=s.ma10?5:0)+(mom20!==null&&mom20>0?5:0)+(mom60!==null&&mom60>0?5:0)+(fresh?5:0);
    const flow=(s.main>0?10:0)+(s.turn>=2&&s.turn<=15?5:0)+(s.amount>=1e8?5:0);
    rows.push(Object.assign({},s,{ma20:ma20,ma60:ma60,mom20:mom20,mom60:mom60,technical:technical,flow:flow,marketScore:technical+flow,complete:fresh}));
   }catch(e){rows.push({name:q,error:e.message,marketScore:0,complete:false});}
  }
- rows.sort((a,b)=>b.marketScore-a.marketScore);
- $("waveStatus").textContent="完成："+rows.filter(x=>!x.error).length+"/"+list.length+"只。展示行情/技术与资金分（满分60）；基本面20、行业10、估值10需由AI结合财报和公告补证。";
+ rows.sort((a,b)=>Number(b.complete)-Number(a.complete)||b.marketScore-a.marketScore);
+ $("waveStatus").textContent="完成："+rows.filter(x=>!x.error).length+"/"+list.length+"只。展示行情/技术与资金分（满分60）；本地评分独立于AI综合评分；基本面、行业、估值和催化需补证。";
  $("waveResults").innerHTML=rows.map(s=>{
   if(s.error)return '<div class="waveStock"><b>'+esc(s.name)+'</b><div class="waveHint">数据读取失败：'+esc(s.error)+'</div></div>';
   return '<div class="waveStock"><div class="waveStockTop"><span>'+esc(s.name)+' <small>'+esc(s.code)+'</small></span><span class="waveScore">'+s.marketScore+'/60</span></div>'+
@@ -134,13 +134,14 @@ window.waveBacktest=function(){
    const bar=k[i];
    if(pos){
     let exitPrice=null,reason="";
-    if(bar.low<=pos.stop){exitPrice=pos.stop;reason="触发止损";}
+    let exitIndex=i;
+    if(i>pos.entryIndex&&bar.low<=pos.stop){exitPrice=Math.min(bar.open,pos.stop);reason="触发止损（含跳空）";}
     else if(bar.close<avg(i,20)||avg(i,5)<avg(i,10)||i-pos.entryIndex>=maxHold){
-     exitPrice=k[i+1].open;reason=i-pos.entryIndex>=maxHold?"达到最长持仓":"趋势转弱";
+     exitIndex=i+1;exitPrice=k[exitIndex].open;reason=i-pos.entryIndex>=maxHold?"达到最长持仓":"趋势转弱";
     }
     if(exitPrice!=null&&exitPrice>0){
      const gross=exitPrice/pos.entry-1,net=(exitPrice*(1-fee-slip))/(pos.entry*(1+fee+slip))-1;
-     trades.push({buyDate:pos.date,sellDate:bar.date,buy:pos.entry,sell:exitPrice,days:i-pos.entryIndex+1,gross:gross*100,net:net*100,reason});
+     trades.push({buyDate:pos.date,sellDate:k[exitIndex].date,buy:pos.entry,sell:exitPrice,days:exitIndex-pos.entryIndex+1,gross:gross*100,net:net*100,reason});
      pos=null;equity.push(equity[equity.length-1]*(1+net));
     }
    }else{
