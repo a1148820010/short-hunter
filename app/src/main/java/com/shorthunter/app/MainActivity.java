@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.os.Build;
 import android.provider.Settings;
 import android.webkit.WebResourceRequest;
+import android.graphics.Insets;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -43,7 +46,17 @@ public class MainActivity extends Activity {
         });
         webView.setWebChromeClient(new WebChromeClient());
         webView.loadUrl(HOME);
-        setContentView(webView);
+        FrameLayout content = new FrameLayout(this);
+        content.addView(webView, new FrameLayout.LayoutParams(-1, -1));
+        if (Build.VERSION.SDK_INT >= 35) {
+            content.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(content);
     }
 
     private void evaluate(String script) {
@@ -65,6 +78,8 @@ public class MainActivity extends Activity {
     }
 
     public class MarketBridge {
+        @JavascriptInterface public String versionName() { return BuildConfig.VERSION_NAME; }
+
         @JavascriptInterface public boolean notificationsAllowed() { return RiskNotifications.allowed(MainActivity.this); }
 
         @JavascriptInterface public void requestNotifications() {

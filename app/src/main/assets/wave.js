@@ -11,12 +11,21 @@ window.setView=function(v,el){
  const footer=document.querySelector(".wrap > .footer");if(footer)footer.style.display="";
  if(oldSetView)oldSetView(v,el);
 };
+let activeSection="research";
+window.waveSection=function(section){
+ const panel=$("wavePanel");
+ if(!panel.querySelector('[data-section="'+section+'"]'))return;
+ activeSection=section;
+ panel.querySelectorAll("[data-page]").forEach(card=>card.hidden=card.dataset.page!==section);
+ panel.querySelectorAll("[data-section]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.section===section)));
+ window.scrollTo(0,0);
+};
 window.setWaveView=function(el){
  document.querySelectorAll(".tabs .tab").forEach(x=>x.classList.remove("on"));
  el.classList.add("on");
  document.querySelectorAll(".wrap > .card").forEach(x=>x.style.display="none");
  const footer=document.querySelector(".wrap > .footer");if(footer)footer.style.display="none";
- $("wavePanel").style.display="block";renderHistory();
+ $("wavePanel").style.display="block";window.waveSection(activeSection);renderHistory();
 };
 window.setWaveMode=function(v){
  mode=v;$("waveManualBtn").className="waveBtn "+(v==="manual"?"active":"secondary");
@@ -435,6 +444,7 @@ try {
 }catch(e){}
 if(window.NativeMarket?.backgroundEnabled?.()&&!syncBackground())window.NativeMarket.setBackgroundEnabled(false);
 window.waveNativeStatus();
+if(window.NativeMarket?.versionName)$("appVersion").textContent="v"+window.NativeMarket.versionName();
 let riskTimer=null;
 function riskSession(){const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Shanghai",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const v=t=>parts.find(p=>p.type===t)?.value;const m=Number(v("hour"))*60+Number(v("minute"));return !["Sat","Sun"].includes(v("weekday"))&&((m>=570&&m<690)||(m>=780&&m<900));}
 window.waveToggleRiskMonitor=function(){

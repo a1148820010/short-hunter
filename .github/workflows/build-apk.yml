@@ -1,20 +1,31 @@
 name: Build Android APK
 on:
   push:
-    branches: [ main, feature/ai-swing-research ]
+    branches: [main, feature/ai-swing-research]
   pull_request:
-    branches: [ main, feature/ai-swing-research ]
+    branches: [main, feature/ai-swing-research]
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: 'Create a signed GitHub draft prerelease from the research branch'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Run JavaScript tests
-        run: node --test tests/*.test.cjs
+        shell: bash
+        run: node --test tests/*.test.cjs | tee javascript-tests.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,17 +34,103 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: true
-      - name: Install Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build APK
-        run: gradle assembleRelease
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk ShortHunter.apk
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Build the APK and instrumentation
+        env:
+          KEYSTORE_B64: ${{ github.event_name == 'workflow_dispatch' && secrets.SHORTHUNTER_KEYSTORE_BASE64 || '' }}
+          SHORTHUNTER_STORE_PASSWORD: ${{ secrets.SHORTHUNTER_STORE_PASSWORD }}
+          SHORTHUNTER_KEY_ALIAS: ${{ secrets.SHORTHUNTER_KEY_ALIAS }}
+          SHORTHUNTER_KEY_PASSWORD: ${{ secrets.SHORTHUNTER_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          signing_mode=test
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            export SHORTHUNTER_KEYSTORE="$RUNNER_TEMP/shorthunter-release.jks"
+            trap 'rm -f "$SHORTHUNTER_KEYSTORE"' EXIT
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$SHORTHUNTER_KEYSTORE"
+            signing_mode=release
+          fi
+          gradle :app:assembleRelease :app:assembleReleaseAndroidTest
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/ShortHunter.apk
+          cp app/build/outputs/apk/androidTest/release/app-release-androidTest.apk ShortHunter-smoke.apk
+          printf '%s\n' "$signing_mode" > dist/signing-mode.txt
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs dist/ShortHunter.apk | tee dist/signature.txt
+          "$tools/aapt" dump badging dist/ShortHunter.apk | tee dist/package.txt
+          cd dist
+          sha256sum ShortHunter.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
         with:
           name: ShortHunter-Android
-          path: ShortHunter.apk
-          retention-days: 30
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShortHunter-Smoke-Runner
+          path: ShortHunter-smoke.apk
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShortHunter-JavaScript-Tests
+          path: javascript-tests.txt
+
+  install-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ShortHunter-Android
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ShortHunter-Smoke-Runner
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and exercise the delivered APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/android-smoke.sh dist/ShortHunter.apk ShortHunter-smoke.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ShortHunter-Installation-Report
+          path: |
+            emulator-smoke.txt
+            android-home.png
+
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/feature/ai-swing-research'
+    needs: [build, install-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ShortHunter-Android
+      - name: Create draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(cat signing-mode.txt)" = release
+          sha256sum -c SHA256SUMS
+          version="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" package.txt | head -1)"
+          test -n "$version"
+          gh release create "v$version-research" ShortHunter.apk SHA256SUMS signature.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "Short Hunter $version" --notes "Research branch APK. Built and installed by GitHub Actions."
