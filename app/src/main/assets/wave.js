@@ -50,6 +50,34 @@ async function announcements(code){
  return {source:"东方财富公告索引",status:items.length?"标题已读取，正文待核验":"无匹配公告，不代表无风险",items:items.map(x=>({...x,risk:/立案|退市|风险警示|亏损|减持|诉讼|冻结|违约|终止|处罚|问询/.test(x.title)}))};
  }catch(e){return {source:"东方财富公告索引",status:"公告读取失败："+String(e.message||e),items:[]};}
 }
+let marketBusy=false;
+window.waveMarketScan=async function(){
+ if(marketBusy)return;
+ marketBusy=true;
+ const btn=$("marketScanBtn");btn.disabled=true;
+ const cap=Number($("marketCapMax").value)*1e8, minAmount=Number($("marketAmountMin").value)*1e8, mainOnly=$("marketMainOnly").checked;
+ const candidates=new Map();let pages=0,total=null,complete=false;
+ try{
+ if(!Number.isFinite(cap)||cap<=0||!Number.isFinite(minAmount)||minAmount<0)throw Error("筛选参数无效");
+ for(let page=1;page<=100;page++){
+  $("marketScanStatus").textContent="市场初筛：第"+page+"页，已读取"+candidates.size+"只";
+  const j=await getJson("https://push2.eastmoney.com/api/qt/clist/get?pn="+page+"&pz=100&po=1&np=1&fltt=2&fid=f6&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f2,f3,f6,f8,f12,f14,f20");
+  const data=j?.data, raw=data?.diff, list=Array.isArray(raw)?raw:raw&&typeof raw==="object"?Object.values(raw):null;
+  if(!list||!list.length)throw Error("分页数据为空或格式异常");
+  total=n(data.total);let added=0;
+  for(const d of list){const c=String(d.f12||"");if(!/^\d{6}$/.test(c)||candidates.has(c))continue;candidates.set(c,d);added++;}
+  pages++;
+  if(!added)throw Error("分页重复，无法确认覆盖率");
+  if(total!=null&&candidates.size>=total){complete=true;break;}
+ }
+ }catch(e){$("marketScanStatus").textContent="扫描中断："+e.message+"；保留已读取样本。";}
+ finally{
+ const filtered=[...candidates.values()].filter(d=>{const c=String(d.f12),p=n(d.f2),a=n(d.f6),t=n(d.f8),v=n(d.f20),pct=n(d.f3);return p>0&&a!=null&&a>=minAmount&&v>0&&v<=cap&&t!=null&&t>=2&&t<=15&&pct!=null&&pct>=-3&&pct<=7&&!/ST|退/i.test(String(d.f14||""))&&(!mainOnly||/^(00|60)/.test(c));}).sort((a,b)=>{const score=d=>Math.log10(Math.max(1,n(d.f6)))+Math.min(10,n(d.f8))*.1+Math.max(-3,Math.min(7,n(d.f3)))*.15;return score(b)-score(a);}).slice(0,30);
+ if(filtered.length)$("waveStocks").value=filtered.map(d=>d.f12).join("\n");
+ $("marketScanStatus").textContent+=(complete?"；覆盖接口返回全部股票":"；覆盖不完整")+"。读取"+candidates.size+"/"+(total??"未知")+"只，初筛"+filtered.length+"只。"+(filtered.length?"已填入候选框，点击读取行情并评分进行深度研究。":"无候选，原候选框未修改。");
+ marketBusy=false;btn.disabled=false;
+ }
+};
 window.waveScan=async function(){
  const list=$("waveStocks").value.split(/[\n,，]/).map(x=>x.trim()).filter(Boolean).slice(0,30);
  if(!list.length){$("waveStatus").textContent="请先输入候选股票";return;}
