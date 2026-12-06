@@ -241,5 +241,15 @@ window.waveAddHolding=function(){
 window.waveRemoveHolding=function(i){const a=holdings();if(!a[i]||!confirm("移除此持仓记录？不会执行卖出。"))return;a.splice(i,1);localStorage.setItem(holdingsKey,JSON.stringify(a));showHoldings(a);};
 let holdingsBusy=false;
 window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=true;const a=holdings(),q={};try{for(const h of a){$("holdStatus").textContent="读取 "+h.code+" 行情…";try{q[h.code]=await window.analyze(h.code);}catch(e){q[h.code]=null;}}showHoldings(holdings(),q);$("holdStatus").textContent="刷新完成；无效行情不计算盈亏。";}finally{holdingsBusy=false;}};
-renderHistory();showHoldings(holdings());
+const journalKey="shortHunterJournalV1";
+function journal(){try{const a=JSON.parse(localStorage.getItem(journalKey)||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
+function showJournal(){const a=journal();$("journalList").innerHTML=a.length?a.slice().reverse().map(t=>'<div class="waveStock"><b>'+esc(t.code)+' '+(t.side==="buy"?"买入":"卖出")+'</b> '+t.qty+'股 × '+fmt(t.price)+'<div class="waveHint">'+esc(t.date)+'；费用 '+fmt(t.fee)+'元；'+esc(t.note)+'</div></div>').join(""):"暂无交易流水";}
+window.waveRecordTrade=function(){
+ const code=$("tradeCode").value.trim(),side=$("tradeSide").value,qty=Number($("tradeQty").value),price=Number($("tradePrice").value),fee=Number($("tradeFee").value),date=$("tradeDate").value,note=$("tradeNote").value.trim().slice(0,300);
+ if(!/^(00|30|60|68)\d{4}$/.test(code)||!["buy","sell"].includes(side)||!Number.isSafeInteger(qty)||qty<=0||!Number.isFinite(price)||price<=0||!Number.isFinite(fee)||fee<0||!/^\d{4}-\d{2}-\d{2}$/.test(date)){ $("journalStatus").textContent="请填写有效交易参数及日期";return;}
+ const a=journal();if(a.length>=2000){$("journalStatus").textContent="流水已达2000条，请先备份";return;}
+ a.push({code,side,qty,price,fee,date,note});try{localStorage.setItem(journalKey,JSON.stringify(a));showJournal();$("journalStatus").textContent="流水已保存；暂不自动修改持仓。";}catch(e){$("journalStatus").textContent="保存失败";}
+};
+window.waveExportLedger=function(){fallbackCopy(JSON.stringify({version:1,holdings:holdings(),journal:journal()},null,2));$("journalStatus").textContent="已尝试复制备份JSON，请确认剪贴板内容并另存。";};
+renderHistory();showHoldings(holdings());showJournal();
 })();
