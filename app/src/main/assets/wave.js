@@ -244,11 +244,33 @@ window.waveRefreshHoldings=async function(){if(holdingsBusy)return;holdingsBusy=
 const journalKey="shortHunterJournalV1";
 function journal(){try{const a=JSON.parse(localStorage.getItem(journalKey)||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
 function showJournal(){const a=journal();$("journalList").innerHTML=a.length?a.slice().reverse().map(t=>'<div class="waveStock"><b>'+esc(t.code)+' '+(t.side==="buy"?"买入":"卖出")+'</b> '+t.qty+'股 × '+fmt(t.price)+'<div class="waveHint">'+esc(t.date)+'；费用 '+fmt(t.fee)+'元；'+esc(t.note)+'</div></div>').join(""):"暂无交易流水";}
+function applyTradeToHoldings(a,t){
+ const next=a.map(h=>({...h})),i=next.findIndex(h=>h.code===t.code),h=next[i];
+ if(t.side==="buy"){
+  const qty=(h?.qty||0)+t.qty,cost=((h?h.qty*h.cost:0)+t.qty*t.price+t.fee)/qty;
+  if(!Number.isSafeInteger(qty)||!Number.isFinite(cost)||cost<=0)throw Error("持仓计算超出范围");
+  if(h)next[i]={...h,qty,cost};else{if(next.length>=30)throw Error("持仓已达30只");next.push({code:t.code,qty,cost});}
+ }else{
+  if(!h||h.qty<t.qty)throw Error("卖出数量超过当前记录持仓");
+  if(h.qty===t.qty)next.splice(i,1);else h.qty-=t.qty;
+ }
+ return next;
+}
+function saveLedgerPair(h,j){
+ const oldH=localStorage.getItem(holdingsKey),oldJ=localStorage.getItem(journalKey);
+ try{localStorage.setItem(holdingsKey,JSON.stringify(h));localStorage.setItem(journalKey,JSON.stringify(j));}
+ catch(e){for(const [k,v] of [[holdingsKey,oldH],[journalKey,oldJ]]){if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}throw e;}
+}
 window.waveRecordTrade=function(){
  const code=$("tradeCode").value.trim(),side=$("tradeSide").value,qty=Number($("tradeQty").value),price=Number($("tradePrice").value),fee=Number($("tradeFee").value),date=$("tradeDate").value,note=$("tradeNote").value.trim().slice(0,300);
  if(!/^(00|30|60|68)\d{4}$/.test(code)||!["buy","sell"].includes(side)||!Number.isSafeInteger(qty)||qty<=0||!Number.isFinite(price)||price<=0||!Number.isFinite(fee)||fee<0||!/^\d{4}-\d{2}-\d{2}$/.test(date)){ $("journalStatus").textContent="请填写有效交易参数及日期";return;}
  const a=journal();if(a.length>=2000){$("journalStatus").textContent="流水已达2000条，请先备份";return;}
- a.push({code,side,qty,price,fee,date,note});try{localStorage.setItem(journalKey,JSON.stringify(a));showJournal();waveJournalStats();$("journalStatus").textContent="流水已保存；暂不自动修改持仓。";}catch(e){$("journalStatus").textContent="保存失败";}
+ const t={code,side,qty,price,fee,date,note};try{
+ const linked=$("tradeLink").checked;
+ if(linked){const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());if(date!==today)throw Error("仅当日成交可联动当前持仓，历史流水请取消联动");const next=applyTradeToHoldings(holdings(),t);saveLedgerPair(next,[...a,t]);showHoldings(next);}
+ else localStorage.setItem(journalKey,JSON.stringify([...a,t]));
+ showJournal();waveJournalStats();$("journalStatus").textContent=linked?"流水及持仓已更新":"仅保存流水";
+ }catch(e){$("journalStatus").textContent="保存失败："+e.message;}
 };
 window.waveExportLedger=function(){fallbackCopy(JSON.stringify({version:1,holdings:holdings(),journal:journal()},null,2));$("journalStatus").textContent="已尝试复制备份JSON，请确认剪贴板内容并另存。";};
 window.waveJournalStats=function(){
